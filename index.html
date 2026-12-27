@@ -1789,14 +1789,22 @@ function makeTextures() {
     // колеи — более тёмные и гладкие полосы
     const track = (cm) => { const gr = g.createLinearGradient(X(cm - 0.45), 0, X(cm + 0.45), 0); gr.addColorStop(0, 'rgba(20,22,26,0)'); gr.addColorStop(0.5, 'rgba(20,22,26,.16)'); gr.addColorStop(1, 'rgba(20,22,26,0)'); g.fillStyle = gr; g.fillRect(X(cm - 0.45), 0, 0.9 * pxM, h); };
     const line = (cm, wm, dash) => {
-      g.fillStyle = 'rgba(238,238,230,.93)';
+      wm += 0.025;
+      g.fillStyle = 'rgba(249,248,236,.98)';
       if (!dash) g.fillRect(X(cm - wm / 2), 0, wm * pxM, h);
       else g.fillRect(X(cm - wm / 2), pyM * 1, wm * pxM, dash * pyM);
     };
+    // Потемнение битума и мелкая крошка на стыке с обочиной.
+    const rim = g.createLinearGradient(0,0,w,0), reach = 0.28/widthM;
+    for (const t of [0,1]) {
+      rim.addColorStop(t,'rgba(26,22,19,.52)');
+      rim.addColorStop(t ? 1-reach : reach,'rgba(26,22,19,0)');
+    }
+    g.fillStyle = rim; g.fillRect(0,0,w,h);
     draw({ g, w, h, X, pxM, pyM, track, line });
     // износ разметки
     const img = g.getImageData(0, 0, w, h), d = img.data, RR = mulberry32(seed + 9);
-    for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && RR() < 0.18) { d[i] -= 60; d[i + 1] -= 60; d[i + 2] -= 58; }
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && RR() < 0.12) { d[i] -= 60; d[i + 1] -= 60; d[i + 2] -= 58; }
     g.putImageData(img, 0, 0);
   }, { repeat: true, aniso: 16 });
   Tex.roadHw = roadTex(15.6, ({ track, line }) => {
@@ -1827,7 +1835,8 @@ function makeTextures() {
   Tex.gravel = canvasTex(256, 256, (g, w, h) => {
     const fa = nfield(20, 3, 21);
     paintPixels(g, w, h, (x, y) => {
-      const v = 128 + ns(fa, x, y) * 26 + (R() - 0.5) * 70;
+      const track = 1 - smooth(0,0.19,Math.abs(x/w-0.34));
+      const v = 160 + ns(fa,x,y)*32 + (R()-0.5)*76 - 25*track - 31*smooth(0.65,0.94,x/w);
       return [v * 1.05, v * 1.0, v * 0.88];
     });
   }, { repeat: true, aniso: 8 });
@@ -4651,6 +4660,12 @@ const WorldGen = (() => {
     return c;
   }
 
+  // Обе модели делят пиксели в переходной зоне, без прозрачной сортировки.
+  const treeMask = `varying float vTreeMix;
+    float treeNoise() {
+      return fract(52.982 * fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715))));
+    }`;
+  const treeBand = 16;
   function makeMaterials() {
     // на слабой графике — Lambert: параметры PBR ему не передаём (иначе предупреждения в консоли)
     const PBR_ONLY = ['roughness', 'metalness', 'envMapIntensity', 'clearcoat', 'clearcoatRoughness', 'roughnessMap', 'metalnessMap'];
@@ -4707,18 +4722,22 @@ const WorldGen = (() => {
     M.tree = MAT({ vertexColors: true, map: Tex.foliage, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
     M.tree.onBeforeCompile = sh => {
       sh.uniforms.uTime = G.uTime; sh.uniforms.uLod = G.uLod;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uLod;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uLod; varying float vTreeMix;').replace('#include <begin_vertex>', `#include <begin_vertex>
         {
-          vec3 ip = vec3(0.0);
+          vTreeMix = 0.0; vec3 ip = vec3(0.0);
           #ifdef USE_INSTANCING
             ip = instanceMatrix[3].xyz;
-            if (distance(ip.xz, cameraPosition.xz) > uLod) transformed = vec3(0.0);
+            float treeD = distance(ip.xz, cameraPosition.xz);
+            vTreeMix = smoothstep(uLod - ${treeBand}.0, uLod + ${treeBand}.0, treeD);
           #endif
           float hh = max(0.0, position.y - 2.0), ph = ip.x * 0.11 + ip.z * 0.07;
           float sw = sin(uTime * 1.5 + ph) * 0.6 + sin(uTime * 2.6 + ph * 1.7) * 0.3;
           transformed.x += sw * hh * hh * 0.0032;
           transformed.z += cos(uTime * 1.2 + ph) * hh * hh * 0.0022;
+          if (vTreeMix >= 1.0) transformed = vec3(0.0);
         }`);
+      sh.fragmentShader = treeMask + '\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        if (vTreeMix > 0.0 && treeNoise() < vTreeMix) discard;`);
     };
     Landmarks.initMaterials(M);
   }
@@ -4803,7 +4822,7 @@ const WorldGen = (() => {
   }
 
   // ---------------- дороги ----------------
-  const RC = { gravel: col('#B7AE9A'), walk: col('#C9C4BA'), curb: col('#B9B5AC'), white: col('#F0F0EA'), yellow: col('#F4C430'), rail: col('#C9CED3'), pier: col('#B8B2A6'), deck: col('#9C978C'), W: col('#FFFFFF') };
+  const RC = { gravel: col('#CBC5B4'), walk: col('#C9C4BA'), curb: col('#B9B5AC'), white: col('#F0F0EA'), yellow: col('#F4C430'), rail: col('#C9CED3'), pier: col('#B8B2A6'), deck: col('#9C978C'), W: col('#FFFFFF') };
   const CURB = 0.16, WALK = 2.2, SHOULDER = 1.8;
   const urban = (x, z) => { const c = World.inCity(x, z); return !!c && c.id !== 'msk'; };
   function stations(e, s0, s1) {
@@ -6344,24 +6363,44 @@ const WorldGen = (() => {
     TREE.birch = (() => {
       const g = new Geo(true), lean = [0.25, 0, 0.1];
       limb(g, [0, -0.2, 0], [lean[0], 9.5, lean[2]], 0.19, 0.06, F.birchBark, 7, 1.2);
-      for (let k = 0; k < 4; k++) { const a = k * 1.7 + 0.4, y = 4.8 + k * 1.1; limb(g, [lean[0] * y / 9.5, y, lean[2] * y / 9.5], [Math.cos(a) * 1.6, y + 1.8, Math.sin(a) * 1.6], 0.07, 0.03, F.birchBark, 4); }
-      crown(g, [0.2, 8.0, 0.1], 2.4, 3.1, 2.4, 28, 3.1, F.birch, R, 1.25);
+      for (let k = 0; k < 5; k++) {
+        const a = k*2.4, y = 3.2 + k*1.02, r = 1.75-k*.18;
+        const tip = [Math.cos(a)*r,y+1.8,Math.sin(a)*r];
+        limb(g,[lean[0]*y/9.5,y,lean[2]*y/9.5],tip,.085,.025,F.birchBark,4);
+        crown(g,tip,1.25,1.5,1.25,5,2.15,F.birch,R,1.5);
+      }
+      crown(g,[.3,9.5,.2],1.45,2,1.45,10,2.2,F.birch,R,1.35);
       return g.build();
     })();
     // дуб/липа
     TREE.oak = (() => {
       const g = new Geo(true);
       limb(g, [0, -0.2, 0], [0, 4.4, 0], 0.42, 0.28, F.bark, 7);
-      for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.5; limb(g, [0, 3.6, 0], [Math.cos(a) * 2.2, 6.4, Math.sin(a) * 2.2], 0.2, 0.08, F.bark, 5); }
-      crown(g, [0, 6.4, 0], 3.3, 2.6, 3.3, 34, 3.7, F.oak, R, 1);
+      for (let k = 0; k < 5; k++) {
+        const a = k*2.4+.5, r = 1.6+R()*.95;
+        const tip = [Math.cos(a)*r,5.1+R()*1.45,Math.sin(a)*r];
+        limb(g,[0,2.6+k*.29,0],tip,.21,.055,F.bark,5);
+        crown(g,tip,1.65,1.35,1.72,6,2.6,F.oak,R,1);
+      }
+      crown(g,[0,7.3,0],2.45,1.6,2.1,12,2.85,F.oak,R,1);
       return g.build();
     })();
     TREE.bush = (() => {
       const g = new Geo(true);
-      crown(g, [0, 0.85, 0], 1.25, 0.7, 1.25, 14, 1.7, F.oak, R, 1);
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.1;
+        crown(g,[.7*Math.cos(a),.55+.24*k,.62*Math.sin(a)],.8,.6,.8,5,1.35,F.oak,R,1);
+      }
       return g.build();
     })();
   }
+  let targetLod;
+  G.detailLevel = level => { targetLod = Q.treeLod * [1,0.85,0.76,0.7,0.65][level]; };
+  G.updateDetail = dt => {
+    if (!targetLod) return;
+    const delta = targetLod - G.uLod.value;
+    G.uLod.value += clamp(delta,-dt*15,dt*15);
+  };
   function buildTrees() {
     const W = World, sp = Q.treeSpacing;
     const lists = new Map(), CS = 250;
@@ -6439,7 +6478,7 @@ const WorldGen = (() => {
         if (IMP[kind]) {
           const sp = new THREE.InstancedMesh(IMP.quad, IMP[kind].mat, n); sp.layers.set(1);
           sp.instanceMatrix = im.instanceMatrix; sp.instanceColor = im.instanceColor;
-          sp.computeBoundingSphere(); sp.visible = false; sp.castShadow = false;
+          sp.boundingSphere = im.boundingSphere.clone(); sp.boundingSphere.radius += 4; sp.visible = false; sp.castShadow = false;
           scene.add(sp); cell.imp.push(sp);
         }
       }
@@ -6456,14 +6495,16 @@ const WorldGen = (() => {
     const quad = new THREE.PlaneGeometry(1, 1); quad.translate(0, 0.5, 0);
     IMP.quad = quad;
     const vs = `
-      uniform float uW, uH, uY0, uLod; varying vec2 vUv; varying vec3 vTint;
+      uniform float uW, uH, uY0, uLod, uFar; varying float vTreeMix; varying vec2 vUv; varying vec3 vTint;
       #include <fog_pars_vertex>
       void main() {
         vec3 ip = vec3(instanceMatrix[3]); float sc = length(instanceMatrix[0].xyz);
         vec3 d = cameraPosition - ip; d.y = 0.0; float dist = length(d); d /= max(dist, 0.001);
         vec3 right = vec3(d.z, 0.0, -d.x);
-        vec3 wp = ip + right * position.x * uW * sc + vec3(0.0, (uY0 + position.y * uH) * sc, 0.0);
-        if (dist < uLod) wp = ip;
+        vec3 wp = ip + right * position.x * uW * sc + vec3(0.0, (uY0 + position.y * uH) * length(instanceMatrix[1].xyz), 0.0);
+        vTreeMix = smoothstep(uLod - ${treeBand}.0, uLod + ${treeBand}.0, dist)
+          * (1.0 - smoothstep(uFar - 55.0, uFar, dist));
+        if (vTreeMix <= 0.0) wp = ip;
         vUv = vec2(position.x + 0.5, position.y);
         #ifdef USE_INSTANCING_COLOR
           vTint = instanceColor;
@@ -6475,11 +6516,12 @@ const WorldGen = (() => {
         #include <fog_vertex>
       }`;
     const fs = `
+      ${treeMask}
       uniform sampler2D uTex; uniform vec3 uLight; varying vec2 vUv; varying vec3 vTint;
       #include <fog_pars_fragment>
       void main() {
         vec4 t = texture2D(uTex, vUv);
-        if (t.a < 0.42) discard;
+        if (t.a < 0.42 || (vTreeMix < 1.0 && treeNoise() >= vTreeMix)) discard;
         gl_FragColor = vec4(t.rgb / max(t.a, 0.05) * vTint * uLight * 2.0, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -6498,7 +6540,7 @@ const WorldGen = (() => {
       renderer.setRenderTarget(rt); renderer.setClearColor(0x2e5a2a, 0); renderer.clear(); renderer.render(sc, cam);
       sc.remove(mesh); mesh.material.dispose();
       const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTex: { value: null }, uW: { value: Wd }, uH: { value: H }, uY0: { value: bb.min.y }, uLod: { value: 200 }, uLight: { value: new THREE.Color(1, 1, 1) } }]);
-      U.uTex.value = rt.texture; U.uLod = G.uLod; U.uLight = G.uTreeLight;
+      U.uFar = {value: Q.treeDist}; U.uTex.value = rt.texture; U.uLod = G.uLod; U.uLight = G.uTreeLight;
       IMP[kind] = { mat: new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: fs, fog: true, side: THREE.DoubleSide }), rt };
     }
     renderer.setRenderTarget(prevRT); renderer.setClearColor(prevClear, prevAlpha);
@@ -6543,17 +6585,17 @@ const WorldGen = (() => {
 
   // видимость по дальности
   // (квадраты расстояний и пропуск, если камера почти не сдвинулась — тысячи ячеек)
-  let visX = 1e9, visZ = 1e9, chunkArr = null;
+  let lastLod = 0, visX = 1e9, visZ = 1e9, chunkArr = null;
   G.updateVisibility = function (cx, cz, dist, force) {
-    if (!force && (cx - visX) * (cx - visX) + (cz - visZ) * (cz - visZ) < 100) return;
-    visX = cx; visZ = cz;
+    if (!force && Math.abs(G.uLod.value - lastLod) < 5 && (cx - visX) * (cx - visX) + (cz - visZ) * (cz - visZ) < 100) return;
+    lastLod = G.uLod.value; visX = cx; visZ = cz;
     if (!chunkArr) chunkArr = [...chunks.values()];
     const r = dist + CH * 0.75, r2 = r * r;
     for (const ch of chunkArr) { const dx = ch.x - cx, dz = ch.z - cz; ch.group.visible = dx * dx + dz * dz < r2; }
-    const lod = Q.treeLod || 200, half = 177, tdist = Q.treeDist || dist;
+    const lod = G.uLod.value, half = 177 + treeBand + 28, tdist = Q.treeDist || dist;
     const hi2 = (lod + half) * (lod + half), lo = Math.max(0, lod - half), lo2 = lo * lo, far2 = (tdist + half) * (tdist + half);
     for (const c of G.treeCells) {
-      const dx = c.x - cx, dz = c.z - cz, d2 = dx * dx + dz * dz, hv = d2 < hi2, iv = d2 > lo2 && d2 < far2;
+      const dx = c.x - cx, dz = c.z - cz, d2 = dx * dx + dz * dz, hv = d2 < hi2, iv = d2 >= lo2 && d2 < far2;
       for (let i = 0; i < c.hi.length; i++) c.hi[i].visible = hv;
       for (let i = 0; i < c.imp.length; i++) c.imp[i].visible = iv;
     }
@@ -6563,9 +6605,11 @@ const WorldGen = (() => {
   let wetNow = -1;
   G.setWet = function (r) {
     if (Math.abs(r - wetNow) < 0.01) return; wetNow = r;
+    M.gravel.color.setScalar(lerp(1,0.78,r));
     for (const m of [M.roadHw, M.roadRd, M.roadSt, M.roadDrive, M.asphalt, M.concrete, M.walk]) {
       if (!m) continue; if (m.userData.r0 === undefined) m.userData.r0 = m.roughness;
-      m.roughness = lerp(m.userData.r0, 0.32, r); m.color.setScalar(lerp(1, 0.68, r));
+      if (m.isMeshStandardMaterial) m.roughness = lerp(m.userData.r0, 0.38, r);
+      m.color.setScalar(lerp(1, 0.73, r));
     }
   };
   G.setNight = function (n) {
@@ -8423,7 +8467,7 @@ const Traffic = (() => {
     const headMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     const tailMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     for (const [name, t] of Object.entries(TYPES)) {
-      const cap = Math.max(4, Math.ceil(n * 1.6 * (name === 'trailer' ? 0.3 : 0.4)));
+      const cap = Math.max(4, Math.ceil(n * 1.6));
       const b = new THREE.InstancedMesh(t.body, bodyMat, cap), d = new THREE.InstancedMesh(t.det, detMat, cap), h = new THREE.InstancedMesh(t.head, headMat, cap), l = new THREE.InstancedMesh(t.tail, tailMat, cap);
       const g = t.glass ? new THREE.InstancedMesh(t.glass, glassMat, cap) : null;
       for (const m of [b, d, h, l, g]) if (m) { m.count = 0; m.frustumCulled = false; }
@@ -8482,20 +8526,51 @@ const Traffic = (() => {
     const tx = p.tx * car.dir, tz = p.tz * car.dir, off = e.lanes[car.lane];
     return { x: p.x - tz * off, z: p.z + tx * off, y: p.y, tx, tz };
   }
-  // cx,cz — где искать дорогу (по умолчанию — случайно вокруг игрока)
-  function trySpawn(px, pz, minD, maxD, cx, cz) {
-    const qx = cx !== undefined ? cx : px + (Math.random() - 0.5) * maxD * 1.6, qz = cz !== undefined ? cz : pz + (Math.random() - 0.5) * maxD * 1.6;
-    const res = World.segHash.query(qx, qz, cx !== undefined ? 60 : 160, []);
-    if (!res.length) return null;
-    const sg = res[Math.floor(Math.random() * res.length)], e = sg.e;
+  // Ищем точку вдоль дороги, включая изгибы и сквозной проезд через узлы.
+  function ahead(road, forward, distance) {
+    let e = road.e, dir = road.tx * forward.x + road.tz * forward.z >= 0 ? 1 : -1;
+    let at = road.s + distance * dir;
+    for (let hop = 0; hop < 8; hop++) {
+      if (at >= 0 && at <= e.len) return {e, at, dir};
+      const id = dir > 0 ? e.b : e.a, node = World.nodeById[id];
+      const end = World.pointOnEdge(e, dir > 0 ? e.len : 0);
+      let best = 0.25, next;
+      for (const link of node.adj) {
+        const ne = link.e;
+        if (ne === e || ne.kind === 'drive') continue;
+        const nd = ne.a === id ? 1 : -1, start = World.pointOnEdge(ne,nd > 0 ? 0 : ne.len);
+        const score = dir * nd * (end.tx*start.tx + end.tz*start.tz) + (ne.kind === e.kind ? .14 : 0);
+        if (score > best) { best = score; next = {ne, nd}; }
+      }
+      if (!next) return null;
+      const left = dir > 0 ? at - e.len : -at;
+      e = next.ne; dir = next.nd; at = dir > 0 ? left : e.len - left;
+    }
+    return null;
+  }
+  function trySpawn(px, pz, minD, maxD, target) {
+    let e, sEdge;
+    if (target) {
+      e = target.e; sEdge = target.at;
+    } else {
+      const qx = px + (Math.random()-.5)*maxD*1.6, qz = pz + (Math.random()-.5)*maxD*1.6;
+      const res = World.segHash.query(qx,qz,160,[]);
+      if (!res.length) return null;
+      const sg = res[Math.floor(Math.random()*res.length)];
+      e = sg.e; sEdge = e.cum[sg.i];
+    }
     if (e.kind === 'drive') return null;
-    const dir = Math.random() < 0.5 ? 1 : -1, lane = Math.floor(Math.random() * e.lanes.length);
-    const sEdge = e.cum[sg.i], s = dir > 0 ? sEdge : e.len - sEdge;
+    const dir = target ? target.dir * (Math.random() < .62 ? -1 : 1) : Math.random() < .5 ? 1 : -1;
+    const lane = Math.floor(Math.random() * e.lanes.length);
+    const s = dir > 0 ? sEdge : e.len - sEdge;
     if (sEdge < e.trimA + 4 || sEdge > e.len - e.trimB - 4) return null;
     const car = { e, dir, lane, s, v: 0, turn: null, hit: 0, braking: false };
     const p = carPos(car), d = Math.hypot(p.x - px, p.z - pz);
     if (d < minD || d > maxD) return null;
-    for (const o of T.cars) if (o.e === e && o.dir === dir && o.lane === lane && Math.abs(o.s - s) < 30) return null;
+    for (const o of T.cars) {
+      if (o.e === e && o.dir === dir && o.lane === lane && Math.abs(o.s - s) < 42) return null;
+      if (o.e !== e && Math.hypot(o.x-p.x,o.z-p.z) < 20) return null;
+    }
     let r = Math.random(), type = 'sedan';
     for (const [t, w] of SPAWN) { r -= w; if (r <= 0) { type = t; break; } }
     if (BIG[type] && e.kind === 'street') type = 'van';   // длинные машины по городским улицам не ездят — не помещаются в повороты
@@ -8544,19 +8619,23 @@ const Traffic = (() => {
     for (let i = T.cars.length - 1; i >= 0; i--) {
       const c = T.cars[i], d = Math.hypot(c.x - px, c.z - pz);
       c.stuckT = c.v < 0.3 ? (c.stuckT || 0) + dt : 0;
-      if (d > 720 || (c.stuckT > 25 && d > 140)) T.cars.splice(i, 1);   // застрявшие вдали — убираем, без вечных пробок
+      if (d > 720 || (d > 490 && (c.x-px)*player.forward.x + (c.z-pz)*player.forward.z < -400) || (c.stuckT > 25 && d > 140)) T.cars.splice(i, 1);   // застрявшие вдали — убираем, без вечных пробок
     }
     let tries = 0;
     const want = Math.round(maxCars * (T.scale || 1));
     if (T.cars.length > want) { let far = 0, fd = -1; T.cars.forEach((c, i) => { const d = Math.hypot(c.x - px, c.z - pz); if (d > fd) { fd = d; far = i; } }); if (fd > 250) T.cars.splice(far, 1); }
-    // больше машин — на той же дороге, впереди и позади игрока: трасса не выглядит пустой
-    const pf = player.forward;
-    while (T.cars.length < want && tries++ < 6) {
-      const minD = T.cars.length < want * 0.5 && !T._warm ? 60 : 300;
-      let c;
-      if (Math.random() < 0.55) { const d = (T._warm ? 340 : 80) + Math.random() * 240, sg = Math.random() < 0.65 ? 1 : -1; c = trySpawn(px, pz, minD, 620, px + pf.x * d * sg, pz + pf.z * d * sg); }
-      else c = trySpawn(px, pz, minD, 600);
-      if (c) T.cars.push(c);
+    // На старте заполняем ближний участок, в движении добавляем машины только вдали.
+    if (T.cars.length < want) {
+      const road = World.roadAt(px,pz,20), pf = player.forward;
+      const follow = road && road.d < road.e.hw + 3 && road.e.kind !== 'drive';
+      const warm = T._warm;
+      while (T.cars.length < want && tries++ < (warm ? 6 : 16)) {
+        const near = !warm && T.cars.length < Math.ceil(want * .4);
+        const target = follow && (tries <= 3 || Math.random() < .56)
+          ? ahead(road,pf,near ? 85 + Math.random()*215 : 335 + Math.random()*255) : null;
+        const car = trySpawn(px,pz,near ? 75 : 300,620,target);
+        if (car) T.cars.push(car);
+      }
     }
     T._warm = true;
     const pc = player.circles();
@@ -11649,7 +11728,8 @@ const Main = (() => {
   let sigAcc = 0, degrade = 0, frameDt = 1 / 60, mirrorTick = -1;
   // ступени облегчения при нехватке кадров: SSAO → MSAA→FXAA → блум → трава и тени через кадр
   function applyDegrade() {
-    Post.dbg.ao = degrade < 1; Post.setMSAA(degrade < 2); Post.dbg.bloom = degrade < 3; Grass.setDensity(degrade < 4 ? 1 : 0.55);
+    WorldGen.detailLevel(degrade);
+    Post.dbg.ao = degrade < 1; Post.setMSAA(degrade < 2); Post.dbg.bloom = degrade < 3; Grass.setDensity([1,0.82,0.72,0.62,0.5][degrade]);
     if (renderer && Q.shadows) { renderer.shadowMap.autoUpdate = degrade < 4; renderer.shadowMap.needsUpdate = true; }
     if (degrade >= 2 && !igpuToast && /Intel|UHD|Iris|Radeon\(TM\) Graphics|Vega/i.test(gpuName)) {
       igpuToast = true;
@@ -12578,6 +12658,7 @@ const Main = (() => {
     Sky.update(S.time, camera, truck.group.position, dt);
     Sky.updateEnv(S.time, false);
     WorldGen.setNight(Sky.night); Post.setLight(Sky.lum, Sky.night, dt);
+    WorldGen.updateDetail(dt);
     WorldGen.uTime.value = t / 1000;
     sigAcc += dt; if (sigAcc > 0.25) { sigAcc = 0; WorldGen.updateSignals(); }
     Grass.update(camera, t / 1000, Sky.light);
@@ -12645,10 +12726,11 @@ const Main = (() => {
     const now = performance.now();
     const dpr = window.devicePixelRatio || 1, maxPr = Math.min(dpr, Q.pr), minPr = Math.min(maxPr, Math.max(0.85, dpr * 0.7));
     if (avg > 0.03) {
-      if (pr > minPr + 0.01) { pr = Math.max(minPr, pr - 0.1); renderer.setPixelRatio(pr); onResize(); lastAdapt = now; }
+      if (degrade === 0) { degrade++; applyDegrade(); lastAdapt = now; }
+      else if (pr > minPr + 0.01) { pr = Math.max(minPr, pr - 0.1); renderer.setPixelRatio(pr); onResize(); lastAdapt = now; }
       else if (degrade < 4) { degrade++; applyDegrade(); lastAdapt = now; }
     } else if (avg < 0.0125 && now - lastAdapt > 20000) {
-      if (degrade > 0) { degrade--; applyDegrade(); lastAdapt = now; }
+      if (degrade > 1 || (degrade === 1 && pr >= maxPr - 0.01)) { degrade--; applyDegrade(); lastAdapt = now; }
       else if (pr < maxPr) { pr = Math.min(maxPr, pr + 0.1); renderer.setPixelRatio(pr); onResize(); lastAdapt = now; }
     }
     Post.setSharp(pr < dpr * 0.98 ? 0.85 : 0.5);
