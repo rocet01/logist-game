@@ -3587,29 +3587,91 @@ const Places = (() => {
       [px, pz] = T(-1.0, -5.6); b.planks.box(px, y + 0.35, pz, 2.0, 0.1, 0.4, col('#9C7A55'), ry, {});
       Wd.addBox(x, z, 11.4, 8.4, ry, 'bld');
     }
+    function stopMosaic() {
+      return Tex.signs2.make('stopMosaic', 384, 160, (g,w,h) => {
+        const rect=(color,...args)=>{g.fillStyle=color;g.fillRect(...args);};
+        rect('#79b5bd',0,0,w,h);
+        g.fillStyle='#f7c65f'; g.beginPath(); g.arc(239,64,41,0,Math.PI*2); g.fill();
+        for(let i=0;i<w;i+=4){
+          const top=76+10*Math.sin(i*.035)+7*Math.sin(i*.013);
+          rect('#43777e',i,top,4,h);
+          rect('#244d58',i,top+13+9*Math.cos(i*.24),4,h);
+        }
+        rect('#417f99',0,108,w,52);
+        for(let j=0;j<12;j++)rect('#e9bc64',210+14*Math.sin(j*4),109+4*j,54-j*3,2);
+        for(const x of [24,52,99,330,362]){
+          for(let i=0;i<160;i+=4){
+            const u=x+(i-160)*Math.sin(x)*.12;
+            rect('#f3eacc',u,i,10,4);
+            if(i%20===0)rect('#273f42',u+(i%40?0:5),i,5,3);
+          }
+          for(let k=0;k<10;k++)rect(k%2?'#578044':'#99aa48',x-36+48*Math.sin(k*x),k*5,40,11);
+        }
+        for(let i=0;i<w;i+=5)rect('#212d3344',i,0,1,h);
+        for(let i=0;i<h;i+=5)rect('#212d3344',0,i,w,1);
+      });
+    }
     function busStop(b, q, sg) {
       if (!ctx.G.offRoad(q.x, q.z, 0.5)) return;
-      const T = F(q.x, q.z, q.ry), y = q.p.y - 0.12, ry = q.ry, cl = col(pick(['#BDB7AC', '#5E86B5', '#7FA36B', '#C9A24A', '#B85C4A'], R));
-      let [x, z] = T(0, -0.6); b.prop.box(x, y - 0.2, z, 5.6, 0.36, 4.8, col('#A9A49A'), ry);   // площадка до обочины
-      [x, z] = T(0, 1.4); b.prop.box(x, y + 0.15, z, 4.2, 2.3, 0.12, cl, ry, { ao: 0.75 });
-      for (const s of [-1, 1]) { [x, z] = T(s * 2.05, 0.8); b.prop.box(x, y + 0.15, z, 0.1, 2.3, 1.3, cl, ry); }
-      [x, z] = T(0, 0.75); b.prop.box(x, y + 2.45, z, 4.7, 0.14, 2.0, mulc(cl, 0.8), ry);
-      [x, z] = T(0, 1.05); b.planks.box(x, y + 0.6, z, 3.2, 0.08, 0.45, col('#9C7A55'), ry, {});
-      const uv = Tex.signs2.make('busstop', 64, 64, (g) => {
-        g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#1D5BBF'; g.fillRect(4, 4, 56, 56);
-        g.fillStyle = '#fff'; roundRect(g, 13, 18, 38, 22, 4); g.fill(); g.fillStyle = '#1D5BBF'; g.fillRect(17, 22, 30, 8); g.fillStyle = '#fff'; g.beginPath(); g.arc(21, 43, 4, 0, 7); g.arc(43, 43, 4, 0, 7); g.fill();
+      const ry=q.ry, T=F(q.x,q.z,ry), y=q.p.y+.04;
+      const paint=col(pick(['#527B88','#446FA0','#59836C','#AE8244','#A75743'],R));
+      const dark=mulc(paint,.56), stone=col('#BAB6A9'), steel=col('#50585A');
+      const box=(u,h,v,w,H,d,c,g=b.prop)=>{
+        const [x,z]=T(u,v); g.box(x,y+h,z,w,H,d,c,ry,{ao:.78});
+      };
+      const obstacle=(u,v,w,d)=>{const [x,z]=T(u,v); Wd.addBox(x,z,w,d,ry,'bld');};
+      const panel=(h,v,w,H,uv)=>{
+        const [x,z]=T(0,v); ctx.signQuad(b,x,y+h,z,-q.nx,-q.nz,w,H,uv);
+      };
+      box(0,-.65,-1,6.4,.64,5.6,stone);
+      patch(b.conc,T,y,-3.2,-3.8,3.2,1.8,5);
+      box(0,0,1.4,4.32,2.38,.16,stone);
+      box(0,0,1.31,4.1,.38,.04,dark);
+      panel(.57,1.29,3.84,1.6,stopMosaic());
+      obstacle(0,1,4.32,1);
+      for(const side of [-1,1]){
+        const u=side*2.08;
+        box(u,0,.52,.16,2.38,1.6,stone);
+        box(u,0,.52,.18,.39,1.62,dark);
+        box(u,.39,.52,.18,.1,1.62,paint);
+        box(u,0,-.33,.2,2.38,.12,paint);
+        obstacle(u,.5,.2,1.78);
+        box(side*1.29,0,.86,.12,.43,.48,steel);
+        box(side*1.29,.43,1.07,.08,.55,.08,steel);
+      }
+      for(let i=0;i<3;i++)box(0,.43,.69+i*.16,3.12,.065,.145,col('#AA7644'),b.planks);
+      box(0,.79,.98,3.12,.18,.06,col('#986038'),b.planks);
+      box(0,2.38,.32,4.84,.16,2.76,stone);
+      box(0,2.54,.32,4.92,.07,2.84,dark);
+      box(0,2.24,-1,4.86,.3,.14,paint);
+      panel(2.19,-1.09,1.58,.395,villageLabel(q.name,false));
+      box(-2.64,0,-.48,.43,.68,.43,paint);
+      box(-2.64,.68,-.48,.48,.05,.48,steel);
+      box(-2.64,.73,-.48,.37,.01,.37,col('#242727'));
+      obstacle(-2.64,-.48,.48,.48);
+      const uv=Tex.signs2.make('busstop',96,144,g=>{
+        g.fillStyle='#fff'; g.fillRect(0,0,96,144);
+        g.fillStyle='#1751AC'; g.fillRect(3,3,90,138);
+        g.fillStyle='#fff'; g.fillRect(11,11,74,76);
+        g.fillStyle='#17191c'; roundRect(g,18,31,60,30,5); g.fill();
+        for(const x of [30,66]){g.beginPath();g.arc(x,61,6,0,7);g.fill();}
+        g.fillStyle='#fff'; for(let i=0;i<5;i++)g.fillRect(21+i*11,35,9,11);
       });
-      [x, z] = T(2.9, -0.2); const fx = -q.p.tx * sg, fz = -q.p.tz * sg;
-      b.prop.box(x, y, z, 0.08, 2.9, 0.08, col('#7a8086')); ctx.signQuad({ sign: b.sign, prop: b.prop }, x - fx * 0.05, y + 2.2, z - fz * 0.05, fx, fz, 0.62, 0.62, uv);
-      [x, z] = T(0, 0.8); Wd.addBox(x, z, 4.5, 1.6, ry, 'bld');
+      const [x,z]=T(2.85,-2.68), fx=-q.p.tx*sg, fz=-q.p.tz*sg;
+      box(2.85,0,-2.68,.08,2.93,.08,col('#848A8C'));
+      ctx.signQuad(b,x+fx*.08,y+2.05,z+fz*.08,fx,fz,.64,.96,uv);
+      Wd.addCircle(x,z,.15,'pole');
     }
-    function nameSign(b, x, y, z, fx, fz, name, exit) {
-      if (!ctx.G.offRoad(x, z, 2.0)) return;
-      const uv = Tex.signs2.make((exit ? 'vx_' : 'v_') + name, 256, 64, (g, w, h) => {
+    function villageLabel(name,exit) {
+      return Tex.signs2.make((exit ? 'vx_' : 'v_') + name, 256, 64, (g, w, h) => {
         g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(6, 6, w - 12, h - 12);
         g.fillStyle = '#111'; fitText(g, name.toUpperCase(), w - 40, 30, 800); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name.toUpperCase(), w / 2, h / 2 + 2);
         if (exit) { g.strokeStyle = '#D7263D'; g.lineWidth = 7; g.beginPath(); g.moveTo(16, h - 10); g.lineTo(w - 16, 10); g.stroke(); }
       });
+    }
+    function nameSign(b, x, y, z, fx, fz, name, exit) {
+      if (!ctx.G.offRoad(x, z, 2.0)) return;
+      const uv = villageLabel(name,exit);
       const rx = fz, rz = -fx;
       for (const s of [-1, 1]) { b.prop.box(x + rx * s * 1.5, y - 0.3, z + rz * s * 1.5, 0.1, 2.85, 0.1, col('#7a8086')); Wd.addCircle(x + rx * s * 1.5, z + rz * s * 1.5, 0.25, 'pole'); }
       ctx.signQuad({ sign: b.sign, prop: b.prop }, x, y + 1.6, z, fx, fz, 3.6, 0.9, uv);
@@ -3623,22 +3685,26 @@ const Places = (() => {
         const T = F(c.x, c.z, c.ry);
         for (let k = 0; k < 6; k++) { const [tx, tz] = T((k % 2 ? 1 : -1) * (11 + R() * 4), -8 + k * 5); P.trees.push({ kind: 'birch', x: tx, z: tz, s: 0.95 + R() * 0.3 }); }
       }
+      const stopAt = new Map();
       // свободное место у дороги на стороне sg около t
       const gap = (sg, t, need) => v.lots.every(l => l.sg !== sg || Math.abs(l.s - t) > l.pw / 2 + need);
       for (const sg of [1, -1]) {
         let t = null;
         for (const o of [0, 12, -12, 24, -24, 36, -36, 48, -48]) if (gap(sg, mid + o + sg * 15, 3.5)) { t = mid + o + sg * 15; break; }
         if (t === null) t = sg > 0 ? v.s0 - 8 : s1 + 8;
-        busStop(b, P.at(e, t, sg, hw + 5.6), sg);
+        stopAt.set(sg,t);
+        busStop(b, { ...P.at(e, t, sg, hw + 5.6), name:v.name }, sg);
       }
       // таблички с названием на въездах и выездах
       const sgnAt = (s, sg, exit) => { const q = P.at(e, s, sg, hw + 2.8), f = sg > 0 ? -1 : 1; nameSign(b, q.x, q.p.y, q.z, q.p.tx * f, q.p.tz * f, v.name, exit); };
       sgnAt(v.s0 - 12, 1, false); sgnAt(v.s0 - 12, -1, true); sgnAt(s1 + 12, -1, false); sgnAt(s1 + 12, 1, true);
-      // фонари на деревянных опорах
+      // Оставляем свободным край посадочной площадки.
       for (let t = v.s0 + 10; t < s1; t += 48) {
         const sg = ((t / 48) | 0) % 2 ? 1 : -1;
-        if (!gap(sg, t, 0.5)) continue;
-        const q = P.at(e, t, sg, hw + 2.2);
+        const stop = stopAt.get(sg);
+        const at = Math.abs(t-stop)<4 ? stop-4.5*sg : t;
+        if (!gap(sg, at, 0.5)) continue;
+        const q = P.at(e, at, sg, hw + 2.2);
         ctx.streetLight(q.x, q.p.y - 0.12, q.z, -q.nx, -q.nz, chunkAt(q.x, q.z));
       }
       flush(b, v.x, v.z, v.r + 60);
@@ -5263,6 +5329,7 @@ const WorldGen = (() => {
       surfaceQuad(ch.walk,P(a,x,CURB),P(a,y,CURB),P(b,y,CURB),P(b,x,CURB),RC.walk,2.5);
       const ra=P(a,oo,0),rb=P(b,oo,0);
       if(blocked(ra[0],ra[2]) || blocked(rb[0],rb[2])) continue;
+      wall(oo,.25,.32,RC.rail);
       wall(oo,.51,.68,RC.rail);
       wall(oo,1.13,1.22,RC.rail);
       const steps=Math.max(1,Math.ceil((b.s-a.s)/2.4));
@@ -5272,7 +5339,14 @@ const WorldGen = (() => {
         if(!k && a[postKey]) continue;
         if(k===steps) b[postKey]=true;
         const [px,py,pz]=ra.map((v,j)=>lerp(v,rb[j],k/steps));
-        g.box(px,py+CURB,pz,.11,1.06,.11,RC.rail);
+        const yaw=Math.atan2(ra[2]-rb[2],rb[0]-ra[0]);
+        g.box(px,py+CURB,pz,.24,.055,.24,RC.curb,yaw);
+        g.box(px,py+CURB+.055,pz,.11,1.005,.11,RC.rail,yaw);
+        // Промежуточные прутья следуют уклону пролёта.
+        if(k) for(let j=1;j<6;j++){
+          const t=(k-j/6)/steps;
+          g.box(lerp(ra[0],rb[0],t),lerp(ra[1],rb[1],t)+.32,lerp(ra[2],rb[2],t),.035,.81,.035,RC.rail,yaw);
+        }
         World.addCircle(px,pz,.24,'rail');
       }
     }
@@ -5449,7 +5523,12 @@ const WorldGen = (() => {
     if (!offRoad(x,z,0.3) || World.accessAt(x,z,.55)!==undefined) return;
     // (rx,rz) — направление вылета кронштейна (к дороге)
     const id = koBegin(ch, x, y, z), g = ch.koProp, c = col('#6F777E');
-    g.box(x, y, z, 0.22, 8.5, 0.22, c);
+    g.box(x,y-.85,z,.44,1.02,.44,col('#827D72'));
+    g.box(x,y+.17,z,.34,.08,.34,col('#474D52'));
+    g.box(x,y+.25,z,.24,1.05,.24,col('#555C60'));
+    g.box(x,y+1.3,z,.24,.22,.24,col('#D6D1B9'));
+    g.box(x,y+1.52,z,.17,6.86,.17,c);
+    g.box(x,y+8.13,z,.25,.27,.25,col('#50585E'));
     const ax = x + rx * 1.4, az = z + rz * 1.4;
     g.box(ax, y + 8.2, az, 2.8, 0.14, 0.14, c, Math.atan2(-rz, rx));
     const lx = x + rx * 2.7, lz = z + rz * 2.7;
