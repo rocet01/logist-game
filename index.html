@@ -2446,7 +2446,11 @@ const World = (() => {
         let Hb = big ? 4.4 : e.kind === 'street' ? 3.2 : 2.6, ramp = big ? 75 : 40;
         const room = Math.min(X.s - e.trimA, e.len - e.trimB - X.s) - half - 3;
         if (room < 4) Hb = 0;
-        else if (room < ramp) { Hb *= clamp(room / ramp, 0.35, 1); ramp = room; }
+        else {
+          // У smoothstep максимальный уклон равен 1.5 высоты / длину.
+          ramp = Math.min(ramp,room);
+          Hb = Math.min(Hb,ramp*.05);
+        }
         X.half = half; X.Hb = Hb; X.ramp = ramp;
       }
       for (let i = 0; i < P.length; i++) {
@@ -2863,6 +2867,9 @@ const World = (() => {
           // у площадки — берег чуть выше воды
           if (padF < 1) h = Math.max(h, lerp(lk.lake.level + 0.6, h, padF));
         }
+        // Выравнивание площадей у памятников не должно возвращать газон на асфальт.
+        // Учитываем соседние вершины десятиметровой сетки, включая края зебр.
+        if(rd<10) h=Math.min(h,RY[k]-.14*(1-smooth(4,10,rd)));
         H[k] = h; WL[k] = wl;
         // лес
         const fN = co(CO.FN, x, z);
@@ -4901,7 +4908,8 @@ const WorldGen = (() => {
     const st = [s0];
     for (let i = 0; i < e.cum.length; i++) { const c = e.cum[i]; if (c > s0 + 1.5 && c < s1 - 1.5) st.push(c); }
     st.push(s1);
-    if(e.depotEntry || e.entries){
+    if(e.depotEntry || e.entries || e.crossings){
+      if(e.crossings) for(const s of e.crossings) st.push(s);
       if(e.depotEntry){
         const length=World.entryLength(e);
         for(let i=1;i<=20;i++) st.push(e.len-length*i/20);
@@ -4921,7 +4929,7 @@ const WorldGen = (() => {
     const tx = B.x - A.x, tz = B.z - A.z, right = (-tz * nA.x + tx * nA.z) > 0;
     const quadUp = (i0, i1, o0, o1, geo, c, uv) => right ? geo.quad(i0, o0, o1, i1, c, uv) : geo.quad(o0, i0, i1, o1, c, uv);
     const wall = (p0, p1, y0, y1, faceOut, geo, c) => { // вертикальная стенка по линии p0→p1
-      const a0 = [p0[0], y0, p0[2]], a1 = [p1[0], y0, p1[2]], b0 = [p0[0], y1, p0[2]], b1 = [p1[0], y1, p1[2]];
+      const a0 = [p0[0], y0, p0[2]], a1 = [p1[0], y0+B.y-A.y, p1[2]], b0 = [p0[0], y1, p0[2]], b1 = [p1[0], y1+B.y-A.y, p1[2]];
       (faceOut === right) ? geo.quad(a0, a1, b1, b0, c) : geo.quad(a1, a0, b0, b1, c);
     };
     if (city) {
@@ -4981,7 +4989,8 @@ const WorldGen = (() => {
         const mid=(a.s+b.s)/2, entry=e.entries?.find(o=>Math.abs(mid-o.s)<o.mouth);
         const ds=entry ? Math.abs(mid-entry.s) : 0;
         const road=roadGeo(ch,e.kind);
-        if (!entry || ds<.5 || (ds>2.5 && ds<3.5)) {
+        const zebra=e.zebras?.some(s=>Math.abs(mid-s)<2);
+        if (!zebra && (!entry || ds<.5 || (ds>2.5 && ds<3.5))) {
           road.quad(L0,R0,R1,L1,RC.W,[0,a.s/12,1,a.s/12,1,b.s/12,0,b.s/12]);
         } else {
           // Прерываем только краевую полосу. Остальная разметка сохраняет ширину и фазу.
@@ -4991,12 +5000,29 @@ const WorldGen = (() => {
               [ul,a.s/12,uh,a.s/12,uh,b.s/12,ul,b.s/12]);
           };
           const f=.76/(2*hw);
-          if(entry.side>0){strip(0,1-f,0,1-f);strip(1-f,1,1-f,1-f*.84)}
+          if(zebra){
+            // Переносим текстуру чистого асфальта на продольную разметку под зеброй.
+            const stripes=e.kind==='hw'?[-3.9,0,3.9]:[0];
+            let prev=0;
+            for(const stripe of stripes){
+              const width=stripe===0 && e.kind==='hw' ? .36:.18;
+              const lo=.5+(stripe-width)/(2*hw),hi=.5+(stripe+width)/(2*hw);
+              strip(prev,lo,prev,lo);
+              strip(lo,hi,lo-.28/(2*hw),lo);
+              prev=hi;
+            }
+            strip(prev,1,prev,1);
+          }else if(entry.side>0){strip(0,1-f,0,1-f);strip(1-f,1,1-f,1-f*.84)}
           else {strip(0,f,f*.84,f);strip(f,1,f,1)}
         }
         const isBridge = bridge[i] || bridge[i + 1];
-        if (isBridge) { buildBridgeSeg(ch, e, a, b, i); continue; }
         const city = !e.ring && urban((a.x + b.x) / 2, (a.z + b.z) / 2);
+        if (isBridge) {
+          const first=i===0 || !(bridge[i-1] || bridge[i]);
+          const last=i===n-2 || !(bridge[i+1] || bridge[i+2]);
+          buildBridgeSeg(ch,e,a,b,i,city,first,last);
+          continue;
+        }
         const ea = (p, sg) => ({ x: p.x + p.rx * hw * sg, y: p.y, z: p.z + p.rz * hw * sg });
         if (entry?.side !== 1) verge(ch, ea(a, 1), ea(b, 1), { x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }, city, a.s, b.s);
         if (entry?.side !== -1) verge(ch, ea(b, -1), ea(a, -1), { x: -b.rx, z: -b.rz }, { x: -a.rx, z: -a.rz }, city, b.s, a.s);
@@ -5012,11 +5038,13 @@ const WorldGen = (() => {
       const ring = [], curbs = [];
       const endPts = A => {
         const f = W.edgeFrame(A.e, A.fromA ? A.T : A.e.len - A.T), sg = A.fromA ? 1 : -1;
-        return { f, sg, m: { x: f.x - f.rx * sg * A.hw, z: f.z - f.rz * sg * A.hw }, p: { x: f.x + f.rx * sg * A.hw, z: f.z + f.rz * sg * A.hw } };
+        return { f, sg, m: { x: f.x - f.rx * sg * A.hw, y:f.y, z: f.z - f.rz * sg * A.hw }, p: { x: f.x + f.rx * sg * A.hw, y:f.y, z: f.z + f.rz * sg * A.hw } };
       };
       const ends = arms.map(endPts);
       for (let i = 0; i < k; i++) {
         const A = arms[i], E = ends[i], F = ends[(i + 1) % k];
+        E.p.normal={x:E.f.rx*E.sg,z:E.f.rz*E.sg};
+        F.m.normal={x:-F.f.rx*F.sg,z:-F.f.rz*F.sg};
         ring.push(E.m, E.p);
         const curve = [E.p];
         if (A.corner) {
@@ -5037,7 +5065,7 @@ const WorldGen = (() => {
         curbs.push(curve);
       }
       nd.ringPoly = ring;
-      const yOf = p => W.Bp(p.x, p.z);
+      const yOf = p => p.y ?? W.Bp(p.x, p.z);
       // веер треугольников
       const cy = W.Bp(nd.x, nd.z);
       for (let i = 0; i < ring.length; i++) {
@@ -5055,7 +5083,7 @@ const WorldGen = (() => {
           if (l < 0.05) continue;
           // нормаль наружу (от центра)
           const pp = cv[Math.max(0, t - 1)], qq = cv[Math.min(cv.length - 1, t + 2)];
-          const n0 = smoothN(pp, q, nd), n1 = smoothN(p, qq, nd);
+          const n0 = p.normal || smoothN(pp, q, nd), n1 = q.normal || smoothN(p, qq, nd);
           verge(ch, { x: p.x, y: yOf(p), z: p.z }, { x: q.x, y: yOf(q), z: q.z }, n0, n1, city, acc, acc + l);
           acc += l;
         }
@@ -5065,7 +5093,13 @@ const WorldGen = (() => {
       if (city) for (let i = 0; i < k; i++) {
         const A = arms[i]; if (A.e.kind === 'drive') continue;
         const sg = A.fromA ? 1 : -1, sAt = d => A.fromA ? A.T + d : A.e.len - A.T - d;
+        const free=A.e.len-A.e.trimA-A.e.trimB;
+        if(free<6.6 || (free<13.2 && !A.fromA)) continue;
+        A.crossing=true;
+        (A.e.zebras ||= []).push(sAt(3.2));
         const mk = ch.mark;
+        const cuts=[1.2,5.2,6,6.45];
+        (A.e.crossings ||= []).push(...cuts.map(sAt));
         const span = (d0, d1, o0, o1) => {
           const f0 = W.edgeFrame(A.e, sAt(d0)), f1 = W.edgeFrame(A.e, sAt(d1));
           const P = (f, o) => [f.x + f.rx * sg * o, f.y + 0.02, f.z + f.rz * sg * o];
@@ -5074,8 +5108,20 @@ const WorldGen = (() => {
           const ux = a1[0] - a0[0], uz = a1[2] - a0[2], vx = b0[0] - a0[0], vz = b0[2] - a0[2];
           if (uz * vx - ux * vz > 0) mk.quad(a0, a1, b1, b0, RC.white); else mk.quad(a1, a0, b0, b1, RC.white);
         };
-        for (let o = -A.hw + 0.6; o < A.hw - 0.5; o += 1.1) span(1.2, 5.2, o, o + 0.55);           // зебра
-        span(6.0, 6.45, -A.hw + 0.3, -0.25);                                                  // стоп-линия
+        // Разбиваем полосы в местах изменения уклона, с равным отступом от краевых линий.
+        const bars=Math.floor((2*A.hw-1.2+.55)/1.1);
+        const start=-((bars-1)*1.1+.55)/2;
+        const joints=[1.2,5.2];
+        for(const s of A.e.cum){
+          const d=(s-sAt(0))*sg;
+          if(d>1.2 && d<5.2){ joints.push(d); A.e.crossings.push(s); }
+        }
+        joints.sort((a,b)=>a-b);
+        for(let j=0;j<bars;j++) for(let k=1;k<joints.length;k++){
+          const o=start+j*1.1;
+          span(joints[k-1],joints[k],o,o+.55);
+        }
+        span(6,6.45,-A.hw+.6,-.25);
       }
     }
     // площадки
@@ -5178,36 +5224,57 @@ const WorldGen = (() => {
     return { x: nx, z: nz };
   }
   const _brq = [];
-  function buildBridgeSeg(ch, e, a, b, i) {
-    const g = ch.prop, hw = e.hw + 0.9;
-    const P = (q, off, dy) => [q.x + q.rx * off, q.y + dy, q.z + q.rz * off];
-    g.quad(P(a, hw, -1.1), P(b, hw, -1.1), P(b, hw, 0.25), P(a, hw, 0.25), RC.deck);
-    g.quad(P(b, -hw, -1.1), P(a, -hw, -1.1), P(a, -hw, 0.25), P(b, -hw, 0.25), RC.deck);
-    // внутренние грани карнизов (раньше между асфальтом и карнизом просвечивала вода)
-    g.quad(P(b, e.hw, -0.05), P(a, e.hw, -0.05), P(a, e.hw, 0.25), P(b, e.hw, 0.25), RC.curb);
-    g.quad(P(a, -e.hw, -0.05), P(b, -e.hw, -0.05), P(b, -e.hw, 0.25), P(a, -e.hw, 0.25), RC.curb);
-    g.quad(P(a, -hw, -1.1), P(b, -hw, -1.1), P(b, hw, -1.1), P(a, hw, -1.1), mulc(RC.deck, 0.7));
-    // тротуар-карниз и ограждение; перила не ставим там, где к мосту примыкает другая дорога или перекрёсток
+  function buildBridgeSeg(ch,e,a,b,i,city,first,last) {
+    const g=ch.prop, hw=e.hw+(city?WALK:.9);
+    const P=(q,off,dy)=>[q.x+q.rx*off,q.y+dy,q.z+q.rz*off];
+    // Плита пролёта и два устоя. Уровень верха тротуара совпадает с подходами.
+    g.quad(P(a,-hw,-1.1),P(b,-hw,-1.1),P(b,hw,-1.1),P(a,hw,-1.1),mulc(RC.deck,.7));
+    for(const q of [first?a:null,last?b:null]) if(q){
+      const foot=Math.min(...[-hw,0,hw].map(d=>World.terrainH(q.x+q.rx*d,q.z+q.rz*d)))-.55;
+      const low=Math.min(foot,q.y-1.4);
+      g.box(q.x,low,q.z,1.4,q.y-low-.05,hw*2-.06,RC.pier,Math.atan2(q.rx,q.rz));
+      // Боковые стенки устоя уходят в берег, не оставляя щелей под тротуаром.
+      const dir=q===a?-1:1;
+      const run=Math.min(4,dir<0?q.s-e.trimA:e.len-e.trimB-q.s);
+      if(run>.2){
+        const end=World.edgeFrame(e,q.s+dir*run);
+        for(const sg of [-1,1]){
+          const off=sg*(hw-.06);
+          const wing=[P(q,off,-.08),P(end,off,-.08),P(end,off,-.75),P(q,off,low-q.y)];
+          g.quad(...wing,RC.pier);g.quad(...wing.reverse(),RC.pier);
+        }
+      }
+    }
+    // Примыкание дороги ограничивает только перила.
     const blocked = (x, z) => {
-      for (const n of World.nearNodes(x, z)) if (n.discR && Math.hypot(n.x - x, n.z - z) < n.discR + 1.5) return true;
+      for(const n of World.nearNodes(x,z)) if(n.ringPoly && inPoly(n.ringPoly,x,z)) return true;
       World.segHash.query(x, z, 12, _brq);
       for (const sg of _brq) { if (sg.e === e) continue; const p = sg.e.pts[sg.i], q = sg.e.pts[sg.i + 1]; if (segClosest(x, z, p.x, p.z, q.x, q.z).d < sg.e.hw + 0.8) return true; }
       return false;
     };
     for (const s of [1, -1]) {
-      const o = s * (e.hw + 0.45);
-      const ra = P(a, s * (e.hw + 0.75), 0), rb = P(b, s * (e.hw + 0.75), 0);
-      if (blocked(ra[0], ra[2]) || blocked(rb[0], rb[2])) continue;
-      const top = (q, oo) => P(q, oo, 0.25);
-      if (s > 0) g.quad(top(a, e.hw), top(a, hw), top(b, hw), top(b, e.hw), RC.curb); else g.quad(top(a, -hw), top(a, -e.hw), top(b, -e.hw), top(b, -hw), RC.curb);
-      const oo = s * (e.hw + 0.75);
-      g.quad(P(a, oo, 0.65), P(b, oo, 0.65), P(b, oo, 1.05), P(a, oo, 1.05), RC.rail);
-      g.quad(P(b, oo, 0.65), P(a, oo, 0.65), P(a, oo, 1.05), P(b, oo, 1.05), RC.rail);
-      const q = P(a, oo, 0);
-      g.box(q[0], q[1], q[2], 0.14, 1.05, 0.14, RC.rail);
-      World.addCircle(q[0], q[2], 0.6, 'rail');
-      const q2 = P({ x: (a.x + b.x) / 2, y: a.y, z: (a.z + b.z) / 2, rx: a.rx, rz: a.rz }, oo, 0);
-      World.addCircle(q2[0], q2[2], 0.6, 'rail');
+      const x=s*e.hw, y=s*hw, oo=s*(hw-.16);
+      const wall=(d,lo,hi,color)=>{
+        const pts=[P(a,d,lo),P(b,d,lo),P(b,d,hi),P(a,d,hi)];
+        g.quad(...pts,color); g.quad(...pts.reverse(),color);
+      };
+      wall(y,-1.1,CURB,RC.deck);
+      wall(x,-.04,CURB,RC.curb);
+      surfaceQuad(ch.walk,P(a,x,CURB),P(a,y,CURB),P(b,y,CURB),P(b,x,CURB),RC.walk,2.5);
+      const ra=P(a,oo,0),rb=P(b,oo,0);
+      if(blocked(ra[0],ra[2]) || blocked(rb[0],rb[2])) continue;
+      wall(oo,.51,.68,RC.rail);
+      wall(oo,1.13,1.22,RC.rail);
+      const steps=Math.max(1,Math.ceil((b.s-a.s)/2.4));
+      // Общая стойка для двух соседних секций, в том числе на границе чанков.
+      const postKey=s>0?'rightPost':'leftPost';
+      for(let k=0;k<=steps;k++){
+        if(!k && a[postKey]) continue;
+        if(k===steps) b[postKey]=true;
+        const [px,py,pz]=ra.map((v,j)=>lerp(v,rb[j],k/steps));
+        g.box(px,py+CURB,pz,.11,1.06,.11,RC.rail);
+        World.addCircle(px,pz,.24,'rail');
+      }
     }
     if (i % 4 === 0) {
       const th = World.terrainH(a.x, a.z);
@@ -5332,7 +5399,7 @@ const WorldGen = (() => {
     for (const nd of W.nodes) {
       if (!nd.arms || nd.arms.length < 2 || !(nd.kind === 'city' || nd.kind === 'x' || nd.kind === 'tj') || !W.inCity(nd.x, nd.z)) continue;
       for (const A of nd.arms) {
-        if (A.e.kind === 'drive') continue;
+        if (!A.crossing) continue;
         const s = A.fromA ? A.T + 3.2 : A.e.len - A.T - 3.2; if (s < 1 || s > A.e.len - 1) continue;
         const f = W.edgeFrame(A.e, s), sg = A.fromA ? 1 : -1, dx = -f.tx * sg, dz = -f.tz * sg, rx = -dz, rz = dx;
         roadSign(f.x + rx * (A.e.hw + 1.5), f.y, f.z + rz * (A.e.hw + 1.5), -dx, -dz, ST.ped, 0.7, 2.5);
