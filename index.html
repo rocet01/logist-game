@@ -7760,11 +7760,11 @@ const Vehicle = (() => {
     {
       const zb = -wsBot[0], yb = wsBot[1], zt = -wsTop[0], yt = wsTop[1], tilt = Math.atan2(zt - zb, yt - yb);
       for (const px of [-0.98, 0.1]) {
-        const base = new THREE.Group(); base.position.set(px, yb + 0.07, zb - 0.07); base.rotation.x = tilt; body.add(base);
+        const base = new THREE.Group(); base.position.set(px, yb + 0.02, zb - 0.095); base.rotation.x = tilt; body.add(base);
         const arm = new THREE.Group(); base.add(arm);
         const ag = new THREE.BoxGeometry(0.86, 0.028, 0.028); ag.translate(0.43, 0, -0.02);
         const bl = new THREE.BoxGeometry(0.8, 0.02, 0.04); bl.translate(0.47, 0.018, -0.04);
-        arm.add(new THREE.Mesh(ag, M.dark), new THREE.Mesh(bl, M.tire)); arm.rotation.z = 0.1; wipers.push(arm);
+        arm.add(new THREE.Mesh(ag, M.dark), new THREE.Mesh(bl, M.tire)); arm.rotation.z = .008; wipers.push(arm);
       }
     }
     if (sp.roof !== 'low' || long) for (const s of [-1, 1]) g.chrome.add(new THREE.CylinderGeometry(0.06, 0.09, 0.62, 10), M4(s * 0.3, (long ? roofY + 0.06 : roofY) + 0.1, (long ? -wb + 3.4 : cabFront + 1.4), Math.PI / 2, 0, 0), W1);
@@ -7773,6 +7773,9 @@ const Vehicle = (() => {
       g.plate.quad([0.37, py, pz], [-0.37, py, pz], [-0.37, py + 0.16, pz], [0.37, py + 0.16, pz], W1, [0, 0, 1, 0, 1, 1, 0, 1]);
       g.plate.quad([-0.37, 0.62, 1.47], [0.37, 0.62, 1.47], [0.37, 0.78, 1.47], [-0.37, 0.78, 1.47], W1, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
+    // У низкой кабины поднимаем глаза водителя, оставляя торпедо на прежней высоте.
+    const cabinOrigin=cam.clone();
+    if(sp.roof==='low') cam.y+=.115;
     // зеркала: основное и широкоугольное на кронштейнах. Стекло смотрит назад, на водителя,
     // повёрнуто так, чтобы в нём был виден борт прицепа и дорога рядом (в кабине — живое отражение)
     const mirrors = [], mirrorStatic = new THREE.MeshStandardMaterial({ color: '#B9C3CD', metalness: 1, roughness: 0.06, envMapIntensity: 1.2 });
@@ -7829,7 +7832,7 @@ const Vehicle = (() => {
       for (const x of [-0.42, 0, 0.42]) g.amber.add(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 3), M4(x, ay + 0.03, az, 0, Math.PI / 2, 0), W1);
     }
     // салон для вида из кабины
-    const cabin = buildCabin(body, cam, wsBot, wsTop, roofY, CW, cabRear);
+    const cabin = buildCabin(body, cabinOrigin, wsBot, wsTop, roofY, CW, cabRear);
     let rainGlass = null;
     if (typeof Weather !== 'undefined') {
       const zb = -wsBot[0], yb = wsBot[1], zt = -wsTop[0], yt = wsTop[1], hg = Math.hypot(zt - zb, yt - yb), tilt = Math.atan2(zt - zb, yt - yb);
@@ -8389,7 +8392,7 @@ const Vehicle = (() => {
       const bl = this.blinkOn && (this.blink === -1 || this.blink === 2), br = this.blinkOn && (this.blink === 1 || this.blink === 2);
       MM.indL.emissiveIntensity = bl ? 5 : 0.1; MM.indR.emissiveIntensity = br ? 5 : 0.1;
       if (m.rainGlass) m.rainGlass.material.opacity = typeof Weather !== 'undefined' ? Weather.drops : 0;
-      if (m.wipers) { const ph = this.wipeT % 1.25, w = 0.1 + 1.38 * (0.5 - 0.5 * Math.cos(ph / 1.25 * Math.PI * 2)); for (const a of m.wipers) a.rotation.z = w; }
+      if (m.wipers) { const ph = this.wipeT % 1.25, w = .008 + 1.472 * (0.5 - 0.5 * Math.cos(ph / 1.25 * Math.PI * 2)); for (const a of m.wipers) a.rotation.z = w; }
       m.spot.intensity = this.headlights ? 60 : 0;
       if (this.trailer) this.syncTrailer(dt);
     }
@@ -8706,8 +8709,30 @@ const Traffic = (() => {
   }
   function shapeBody(geo, o) {
     const p = geo.attributes.position, sx = sideFn(o);
-    for (let v = 0; v < p.count; v++) { const x = p.getX(v), y = p.getY(v), z = p.getZ(v); p.setX(v, x / (o.W / 2) * sx(y, z)); }
+    for (let v = 0; v < p.count; v++) { const x = p.getX(v), y = p.getY(v), z = p.getZ(v); p.setX(v, x / (o.W / 2) * sx(y, z));
+      if(o.car) p.setY(v,y-.032*Math.pow(Math.abs(x)/(o.W/2),4)*smooth(o.yr-.09,o.yr,y)); }
     return creaseNormals(geo);
+  }
+  // Шина, обод и пять спиц. Для потока одна геометрия, на стоянках — часть машины.
+  function carWheel(g,x,y,z,r,w,side){
+    const rubber=col('#171A1F'),rim=col('#C5CBD0'),hub=col('#505860');
+    const pt=(a,d,k)=>[x+side*w*d,y+r*k*Math.cos(a),z+r*k*Math.sin(a)];
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,b=(i+1)*Math.PI/8;
+      const band=(d,k,f,l,c)=>g.quad(pt(a,d,k),pt(b,d,k),pt(b,f,l),pt(a,f,l),c);
+      band(-.5,1,.36,1,rubber);
+      band(.36,1,.5,.91,col('#24262A'));
+      band(.5,.91,.5,.67,rubber);
+      band(.5,.67,.52,.59,rim);
+      band(.52,.59,.46,.56,hub);
+      g.tri(pt(a,.46,.56),pt(b,.46,.56),[x+side*w*.46,y,z],col('#30343A'));
+      g.tri(pt(b,-.5,1),pt(a,-.5,1),[x-side*w*.5,y,z],rubber);
+    }
+    for(let i=0;i<5;i++){
+      const a=i*2*Math.PI/5;
+      g.quad(pt(a-.54,.54,.16),pt(a+.54,.54,.16),pt(a+.17,.526,.6),pt(a-.11,.526,.6),rim);
+      g.tri(pt(a-.64,.55,.19),pt(a+.64,.55,.19),[x+side*w*.55,y,z],hub);
+    }
   }
   function makeType(name, o) {
     const body = new Geo(), det = new Geo(), head = new Geo(), tail = new Geo(), glass = new Geo(), W1 = col('#ffffff');
@@ -8723,7 +8748,8 @@ const Traffic = (() => {
     let gIdx = 0;
     for (const [a, b] of o.glass || []) {
       const za = -a[0], zb = -b[0], dz = zb - za, dy = b[1] - a[1], l = Math.hypot(dz, dy) || 1, sg = dz >= 0 ? 1 : -1;
-      const uy = dz / l * sg, uz = -dy / l * sg, ny = uy * (BV + 0.026), nz = uz * (BV + 0.026), k5 = (BV + 0.01) / (BV + 0.026), k75 = (BV + 0.018) / (BV + 0.026);
+      const uy = dz / l * sg, uz = -dy / l * sg, offset=BV+(o.car ? .057:.026);
+      const ny=uy*offset,nz=uz*offset,k5=1-.016/offset,k75=1-.008/offset;
       const xa = sx(a[1], za) - 0.1, xb = sx(b[1], zb) - 0.1;
       // грань должна смотреть наружу (раньше лобовое и заднее были развёрнуты внутрь и не рисовались)
       const qo = (g, A, B, C, D, c) => { const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2], nY = uz * vx - ux * vz, nZ = ux * vy - uy * vx; if (nY * ny + nZ * nz >= 0) g.quad(A, B, C, D, c); else g.quad(D, C, B, A, c); };
@@ -8744,26 +8770,34 @@ const Traffic = (() => {
       gIdx++;
     }
     for (const poly of o.side || []) for (const s of [-1, 1]) {
-      const V = poly.map(([f, u]) => [s * (sx(u, -f) + 0.014), u, -f]);
-      for (let k = 1; k < V.length - 1; k++) s > 0 ? glass.tri(V[0], V[k + 1], V[k], GL) : glass.tri(V[0], V[k], V[k + 1], GL);
+      // Все слои окна на параллельных плоскостях, чтобы обшивка не пересекала стекло.
+      const pane=(y,f)=>o.car ? o.W/2*(1-o.tumble*(y-o.yb)/(o.yr-o.yb))+.023 : sx(y,-f);
+      const V = poly.map(([f, u]) => [s * (pane(u,f) + 0.014), u, -f]);
+      for (let k = 1; k < V.length - 1; k++) (o.car?s>0:s<0) ? glass.tri(V[0], V[k], V[k + 1], GL) : glass.tri(V[0], V[k + 1], V[k], GL);
       // рамка бокового окна
       const cxm = poly.reduce((a, q) => a + q[0], 0) / poly.length, cym = poly.reduce((a, q) => a + q[1], 0) / poly.length;
-      const Vf = poly.map(([f, u]) => { const ff = cxm + (f - cxm) * 1.06 + Math.sign(f - cxm) * 0.03, uu = cym + (u - cym) * 1.1 + Math.sign(u - cym) * 0.02; return [s * (sx(uu, -ff) + 0.009), uu, -ff]; });
+      const Vf = poly.map(([f, u]) => { const ff = cxm + (f - cxm) * 1.06 + Math.sign(f - cxm) * 0.03, uu = cym + (u - cym) * 1.1 + Math.sign(u - cym) * 0.02; return [s * (pane(uu,ff) + 0.009), uu, -ff]; });
       for (let k = 1; k < Vf.length - 1; k++) s > 0 ? det.tri(Vf[0], Vf[k + 1], Vf[k], col('#0B0D10')) : det.tri(Vf[0], Vf[k], Vf[k + 1], col('#0B0D10'));
       if (o.car) {
         // хромированная окантовка по верху окна — окна читаются на любой краске
-        const Vc = poly.map(([f, u]) => { const ff = cxm + (f - cxm) * 1.1 + Math.sign(f - cxm) * 0.045, uu = cym + (u - cym) * 1.16 + Math.sign(u - cym) * 0.035; return [s * (sx(uu, -ff) + 0.0075), uu, -ff]; });
+        const Vc = poly.map(([f, u]) => { const ff = cxm + (f - cxm) * 1.1 + Math.sign(f - cxm) * 0.045, uu = cym + (u - cym) * 1.16 + Math.sign(u - cym) * 0.035; return [s * (pane(uu,ff) + 0.0075), uu, -ff]; });
         for (let k = 1; k < Vc.length - 1; k++) s > 0 ? det.tri(Vc[0], Vc[k + 1], Vc[k], col('#AEB5BC')) : det.tri(Vc[0], Vc[k], Vc[k + 1], col('#AEB5BC'));
         // подголовник у задней кромки окна, в переднем левом — голова водителя
         const fMin = Math.min(...poly.map(q => q[0])), fMax = Math.max(...poly.map(q => q[0])), uMax = Math.max(...poly.map(q => q[1])), uMin = Math.min(...poly.map(q => q[1]));
-        const fr0 = poly === o.side[0], fh = fMin + (fMax - fMin) * 0.22, hu = uMin + (uMax - uMin) * 0.32;
-        const sq = (f0, f1, u0, u1, c) => { const Q = [[f0, u0], [f1, u0], [f1, u1], [f0, u1]].map(([f, u]) => [s * (sx(u, -f) + 0.011), u, -f]); s > 0 ? (det.tri(Q[0], Q[2], Q[1], c), det.tri(Q[0], Q[3], Q[2], c)) : (det.tri(Q[0], Q[1], Q[2], c), det.tri(Q[0], Q[2], Q[3], c)); };
-        if (fr0 && s < 0) { sq(fh + 0.24, fh + 0.02, hu, hu + 0.22, col('#B88C6A')); sq(fh + 0.25, fh + 0.01, hu + 0.17, hu + 0.27, col('#2A211B')); }
-        else sq(fh + 0.18, fh - 0.02, hu, hu + 0.2, col('#262A2F'));
+        const fr0=poly===o.side[0],fh=fr0?fMin+.3:fMax-.36,hu=uMin+(uMax-uMin)*.46;
+        const inner=(f,y)=>[s*(pane(y,f)+.011),y,-f];
+        det.quad(inner(fh-.16,uMin),inner(fh+.15,uMin),inner(fh+.105,hu-.045),inner(fh-.11,hu-.045),col('#222933'));
+        if(fr0 && s<0){
+          const outline=[[-.081,-.035],[-.082,.045],[-.034,.097],[.045,.09],[.085,.031],[.104,.008],[.074,-.006],[.055,-.053],[-.018,-.065]];
+          for(let i=0;i<outline.length;i++){
+            const a=outline[i],b=outline[(i+1)%outline.length];
+            det.tri(inner(fh,hu),inner(fh+a[0],hu+a[1]),inner(fh+b[0],hu+b[1]),i<3?col('#231F1B'):col('#795944'));
+          }
+        }else det.quad(inner(fh-.069,hu-.05),inner(fh+.067,hu-.05),inner(fh+.054,hu+.066),inner(fh-.064,hu+.066),DK);
       }
     }
     // колёса: шина, литой диск со спицами, колпак
-    for (const fz of o.wheels) for (const s of [-1, 1]) {
+    if(!o.car) for (const fz of o.wheels) for (const s of [-1, 1]) {
       const x = s * (sx(o.r, -fz) - o.tw / 2 - 0.02);
       det.add(new THREE.CylinderGeometry(o.r, o.r, o.tw, 18), mat(x, o.r, -fz, 0, 0, Math.PI / 2), TY);
       const fx = x + s * (o.tw / 2 + 0.004);
@@ -8773,17 +8807,75 @@ const Traffic = (() => {
     }
     // фары, фонари, решётка, бамперы, номера, зеркала
     const hy = o.lightY, ty = o.tailY || o.lightY + 0.05, hx = o.W / 2 - (o.lightIn || 0.32);
-    for (const s of [-1, 1]) {
-      head.add(roundedBox(o.lw || 0.36, 0.13, 0.08, 0.04, 1), mat(s * hx, hy, -frE + 0.02), col('#FFF6DA'));
-      head.add(roundedBox(0.1, 0.05, 0.06, 0.02, 1), mat(s * (o.W / 2 - 0.12), hy - 0.1, -frE + 0.03), col('#FFB347'));
-      tail.add(roundedBox(o.tlw || 0.32, 0.14, 0.07, 0.03, 1), mat(s * (o.W / 2 - (o.tailIn || 0.26)), ty, -rrE - 0.02), col('#FF2020'));
+    if(o.car){
+      const classic=name==='lada'||name==='niva',niva=name==='niva';
+      const front=-frE,back=-rrE,amber=col('#E99025'),steel=col('#737C83');
+      // На классике — круглая оптика и хром, у современных кузовов — узкие секции.
+      const grille=classic?1.44:.75;
+      det.box(0,hy-.132,front,grille,.24,.064,DK);
+      for(let i=0;i<4;i++) det.box(0,hy-.106+i*.055,front-.037,classic ? .71:.67,.014,.014,classic?CH:steel);
+      det.box(0,hy-.055,front-.054,.104,.083,.02,PL);
+      const bumper=classic?o.bot+.02:o.bot+.04;
+      det.box(0,bumper+.056,front,.96,.129,.09,G);
+      for(const side of [-1,1]){
+        if(classic){
+          for(const x of niva?[.525]:[.431,.617]){
+            const disc=(geo,r,z,c)=>geo.add(new THREE.CylinderGeometry(r,r,.022,12),mat(side*x,hy,front-z,Math.PI/2),c);
+            disc(det,niva ? .127:.093,.044,CH);
+            disc(head,niva ? .102:.073,.058,col('#FFF3CB'));
+          }
+          head.box(side*.636,hy-.215,front-.032,.125,.055,.05,amber);
+        }else{
+          det.box(side*hx,hy-.099,front+.009,.393,.18,.092,DK);
+          for(const dx of [-.078,.053])head.box(side*(hx+dx),hy-.052,front-.044,.11,.085,.026,col('#FFF2D6'));
+          head.box(side*hx,hy+.039,front-.046,.332,.022,.024,PL);
+          head.box(side*(hx+.149),hy-.052,front-.043,.054,.085,.024,amber);
+          det.box(side*.58,bumper+.054,front,.21,.091,.078,DK);
+          head.box(side*.58,bumper+.073,front-.044,.102,.044,.02,PL);
+        }
+        const tx=side*(o.W/2-.28);
+        det.box(tx,ty-.102,back-.085,.377,.197,.266,DK);
+        tail.box(tx,ty-.073,back+.05,.336,.077,.024,col('#E01914'));
+        tail.box(tx+side*.052,ty+.012,back+.05,.23,.055,.024,col('#FF4728'));
+        det.box(tx-side*.119,ty+.012,back+.052,.082,.055,.026,PL);
+        const [f,y]=o.mirror,x=side*(sx(y,-f)+.115);
+        det.box(x-side*.076,y-.065,-f,.167,.039,.05,DK);
+        det.add(roundedBox(.179,.107,.112,.04,1),mat(x,y,-f),DK);
+        det.box(x,y-.031,-f+.057,.13,.068,.01,CH);
+      }
+      for(const dir of [-1,1]){
+        const z=dir<0?front:back,py=dir<0?bumper+.122:ty-.193;
+        det.add(roundedBox(o.W*.948,.119,.147,.048,1),mat(0,bumper,z),classic?CH:DK);
+        det.box(0,py-.064,z+dir*.05,.55,.131,.042,DK);
+        det.box(0,py-.052,z+dir*.075,.514,.104,.016,PL);
+        // Мелкие штрихи номера остаются в общем буфере кузовных деталей.
+        const digits=['А',...String(100+Math.round(o.L*91)), 'С','Е'];
+        const masks={'А':119,'С':57,'Е':121,0:63,1:6,2:91,3:79,4:102,5:109,6:125,7:7,8:127,9:111};
+        const strokes=[[0,1],[1,.5],[1,-.5],[0,-1],[-1,-.5],[-1,.5],[0,0]];
+        digits.forEach((letter,k)=>{
+          const h=k>0&&k<4 ? .032:.024;
+          strokes.forEach(([dx,dy],j)=>{
+            if(!(masks[letter]&(1<<j)))return;
+            const x=dir*((k-3)*.061-.027+dx*.018),y=py+h*(dy+1)-.032;
+            const w=dx ? .005:.021,v=dx?h*.54:.005;
+            det.quad(...[[-w,-v],[w,-v],[w,v],[-w,v]].map(([u,t])=>[x+u,y+t,z+dir*.086]),DK);
+          });
+        });
+        det.box(dir*.147,py-.05,z+dir*.086,.009,.1,.009,DK);
+      }
+    }else{
+      for (const s of [-1, 1]) {
+        head.add(roundedBox(o.lw || 0.36, 0.13, 0.08, 0.04, 1), mat(s * hx, hy, -frE + 0.02), col('#FFF6DA'));
+        head.add(roundedBox(0.1, 0.05, 0.06, 0.02, 1), mat(s * (o.W / 2 - 0.12), hy - 0.1, -frE + 0.03), col('#FFB347'));
+        tail.add(roundedBox(o.tlw || 0.32, 0.14, 0.07, 0.03, 1), mat(s * (o.W / 2 - (o.tailIn || 0.26)), ty, -rrE - 0.02), col('#FF2020'));
+      }
+      if (o.grille !== false) det.add(roundedBox(o.W * 0.42, o.grilleH || 0.14, 0.06, 0.03, 1), mat(0, hy - 0.06, -frE + 0.02), DK);
+      det.add(roundedBox(o.W * 0.96, 0.16, 0.12, 0.05, 1), mat(0, o.bot + 0.02, -frE + 0.05), o.bumperC ? col(o.bumperC) : DK);
+      det.add(roundedBox(o.W * 0.96, 0.16, 0.12, 0.05, 1), mat(0, o.bot + 0.02, -rrE - 0.05), o.bumperC ? col(o.bumperC) : DK);
+      det.quad([0.26, o.bot + 0.22, -frE - 0.035], [-0.26, o.bot + 0.22, -frE - 0.035], [-0.26, o.bot + 0.33, -frE - 0.035], [0.26, o.bot + 0.33, -frE - 0.035], PL);
+      det.quad([-0.26, ty - 0.24, -rrE + 0.035], [0.26, ty - 0.24, -rrE + 0.035], [0.26, ty - 0.13, -rrE + 0.035], [-0.26, ty - 0.13, -rrE + 0.035], PL);
+      if (o.mirror) for (const s of [-1, 1]) det.add(roundedBox(0.08, 0.1, 0.16, 0.03, 1), mat(s * (sx(o.mirror[1], -o.mirror[0]) + 0.08), o.mirror[1], -o.mirror[0]), DK);
     }
-    if (o.grille !== false) det.add(roundedBox(o.W * 0.42, o.grilleH || 0.14, 0.06, 0.03, 1), mat(0, hy - 0.06, -frE + 0.02), DK);
-    det.add(roundedBox(o.W * 0.96, 0.16, 0.12, 0.05, 1), mat(0, o.bot + 0.02, -frE + 0.05), o.bumperC ? col(o.bumperC) : DK);
-    det.add(roundedBox(o.W * 0.96, 0.16, 0.12, 0.05, 1), mat(0, o.bot + 0.02, -rrE - 0.05), o.bumperC ? col(o.bumperC) : DK);
-    det.quad([0.26, o.bot + 0.22, -frE - 0.035], [-0.26, o.bot + 0.22, -frE - 0.035], [-0.26, o.bot + 0.33, -frE - 0.035], [0.26, o.bot + 0.33, -frE - 0.035], PL);
-    det.quad([-0.26, ty - 0.24, -rrE + 0.035], [0.26, ty - 0.24, -rrE + 0.035], [0.26, ty - 0.13, -rrE + 0.035], [-0.26, ty - 0.13, -rrE + 0.035], PL);
-    if (o.mirror) for (const s of [-1, 1]) det.add(roundedBox(0.08, 0.1, 0.16, 0.03, 1), mat(s * (sx(o.mirror[1], -o.mirror[0]) + 0.08), o.mirror[1], -o.mirror[0]), DK);
     if (o.extra) o.extra(det, { sx, fr: frE, rr: rrE, BV, W1, G, GL, DK, CH, TY, PL, head, tail, glass });
     // легковые: пороги, расширители арок, швы дверей, ручки — объём вместо «коробки»
     if (o.car) {
@@ -8792,12 +8884,14 @@ const Traffic = (() => {
       for (const s of [-1, 1]) {
         side(s, wf - ra - 0.02, wr + ra + 0.02, o.bot + 0.02, o.bot + 0.13, DK);
         for (const w of o.wheels) for (let k = 0; k < 8; k++) {
-          const a0 = Math.PI * k / 8, a1 = Math.PI * (k + 1) / 8, R0 = ra + 0.01, R1 = ra + 0.075;
+          const a0 = Math.PI * k / 8, a1 = Math.PI * (k + 1) / 8, R0 = ra - BV, R1 = ra + (name==='niva' ? .045 : .006);
           const pt = (a, R) => { const f = w + R * Math.cos(a), u = o.r + R * Math.sin(a); return [s * (sx(u, -f) + 0.014), u, -f]; };
           const A = pt(a0, R0), B = pt(a1, R0), C = pt(a1, R1), D = pt(a0, R1);
           s > 0 ? (det.tri(A, C, B, DK), det.tri(A, D, C, DK)) : (det.tri(A, B, C, DK), det.tri(A, C, D, DK));
         }
-        const seams = o.seams || [0.92, -0.17, -1.12];
+        const split=o.side[0][2][0]-.05;
+        const seams = name==='niva'?[.72,split]:[o.side[0][0][0]+.04,split,wr+ra+.04];
+
         for (const f of seams) side(s, f + 0.012, f - 0.012, o.bot + 0.16, o.yb - 0.02, col('#1A1E22'), 0.014);
         for (let i = 0; i < seams.length - 1; i++) { const f = seams[i + 1] + 0.22; side(s, f + 0.09, f - 0.09, o.yb - 0.16, o.yb - 0.12, CH, 0.02); }
         side(s, o.wheels[0] - 0.05, o.wheels[1] + 0.05, o.yb + 0.01, o.yb + 0.035, CH, 0.016);
@@ -8805,10 +8899,16 @@ const Traffic = (() => {
     }
     const bodyG = body.build();
     if (o.car) { const pa = bodyG.attributes.position, ca = bodyG.attributes.color; for (let v = 0; v < pa.count; v++) { const y = pa.getY(v), f = 0.62 + 0.38 * smooth(o.bot, o.yb + 0.15, y); ca.setXYZ(v, f, f, f); } }
-    TYPES[name] = { L: o.Ltot || o.L, W: o.W, body: bodyG, det: det.build(), head: head.build(), tail: tail.build(), glass: glass.i.length ? glass.build() : null, pal: o.pal, semi: !!o.semi };
+    const moving=det.build();
+    let axles=null;
+    if(o.car){
+      axles=o.wheels.map(f=>({f,r:o.r,w:o.tw,x:sx(o.r,-f)-o.tw/2-.008}));
+      for(const a of axles)for(const side of [-1,1]) carWheel(det,side*a.x,a.r,-a.f,a.r,a.w,side);
+    }
+    TYPES[name] = { L: o.Ltot || o.L, W: o.W, body: bodyG, det:moving, parked:axles?det.build():moving, axles, head: head.build(), tail: tail.build(), glass: glass.i.length ? glass.build() : null, pal: o.pal, semi: !!o.semi };
   }
   function buildTypes() {
-    const car = (name, o) => makeType(name, Object.assign({ tw: 0.22, taper: 0.13, tp: 3, tumble: 0.17, pal: PAL.car, mirror: null, car: true }, o));
+    const car = (name, o) => makeType(name, Object.assign({ tw: 0.22, bevel:.048, taper: 0.078, tp: 4, tumble: 0.14, pal: PAL.car, mirror: null, car: true }, o));
     car('sedan', { W: 1.78, r: 0.32, bot: 0.34, yb: 0.98, yr: 1.45, wheels: [1.33, -1.33], lightY: 0.74, tailY: 0.86, mirror: [0.9, 1.06],
       top: [[-2.22, 0.42], [-2.25, 0.74], [-2.12, 0.92, [-2.25, 0.9]], [-1.2, 1.02], [-0.75, 1.42], [0.35, 1.46, [-0.2, 1.5]], [0.95, 1.05], [1.85, 0.92], [2.21, 0.74, [2.18, 0.9]], [2.24, 0.42]],
       glass: [[[0.93, 1.06], [0.37, 1.43]], [[-0.77, 1.4], [-1.18, 1.04]]], side: [[[0.86, 1.07], [0.33, 1.41], [-0.12, 1.42], [-0.12, 1.06]], [[-0.22, 1.06], [-0.22, 1.42], [-0.73, 1.38], [-1.1, 1.05]]] });
@@ -8918,6 +9018,8 @@ const Traffic = (() => {
   }
   const SPAWN = [['sedan', 0.2], ['lada', 0.09], ['hatch', 0.14], ['suv', 0.13], ['niva', 0.05], ['taxi', 0.04], ['police', 0.015], ['van', 0.1], ['lorry', 0.07], ['semi', 0.12], ['bus', 0.045]];
   const meshes = {};
+  let rims;
+  const wheelLocal=new THREE.Matrix4(),wheelWorld=new THREE.Matrix4(),wheelRot=new THREE.Euler(0,0,0,'YXZ');
 
   T.scale = 1;
   T.init = function (sc, n, opts = {}) {
@@ -8931,6 +9033,11 @@ const Traffic = (() => {
     const detMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.25, side: THREE.DoubleSide });
     const headMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     const tailMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+    const wheelGeo=new Geo();
+    carWheel(wheelGeo,0,0,0,1,1,1);
+    rims=new THREE.InstancedMesh(wheelGeo.build(),detMat,4*Math.max(4,Math.ceil(n*1.6)));
+    rims.name='traffic-wheels'; rims.frustumCulled=false; rims.castShadow=true; rims.count=0;
+    scene.add(rims);
     for (const [name, t] of Object.entries(TYPES)) {
       const cap = Math.max(4, Math.ceil(n * 1.6));
       const b = new THREE.InstancedMesh(t.body, bodyMat, cap), d = new THREE.InstancedMesh(t.det, detMat, cap), h = new THREE.InstancedMesh(t.head, headMat, cap), l = new THREE.InstancedMesh(t.tail, tailMat, cap);
@@ -8958,7 +9065,7 @@ const Traffic = (() => {
       const cell = { x: c.x / c.n, z: c.z / c.n, body: [], det: [], glass: [], near: null };
       for (const [type, arr] of Object.entries(c.by)) {
         const t = TYPES[type]; if (!t) continue;
-        const b = new THREE.InstancedMesh(t.body, T.bodyMat, arr.length), d = new THREE.InstancedMesh(t.det, T.detMat, arr.length);
+        const b = new THREE.InstancedMesh(t.body, T.bodyMat, arr.length), d = new THREE.InstancedMesh(t.parked||t.det, T.detMat, arr.length);
         const g = t.glass ? new THREE.InstancedMesh(t.glass, T.glassMat, arr.length) : null;
         const hl = new THREE.InstancedMesh(t.head, T.lampOffMat, arr.length), tl = new THREE.InstancedMesh(t.tail, T.lampOffMat, arr.length);
         arr.forEach((p, i) => { _m.makeRotationY(p.h); _m.setPosition(p.x, p.y, p.z); b.setMatrixAt(i, _m); d.setMatrixAt(i, _m); hl.setMatrixAt(i, _m); tl.setMatrixAt(i, _m); if (g) g.setMatrixAt(i, _m); b.setColorAt(i, _c.set(pick(t.pal))); });
@@ -9143,6 +9250,7 @@ const Traffic = (() => {
       car.braking = dv < -1.2 * dt || (car.v < 0.5 && vt < 0.5);
       car.v += dv;
       const ds = car.v * dt;
+      const oldX=car.x,oldZ=car.z,oldH=car.h;
       if (car.turn) {
         const t = car.turn; t.t += ds / t.len;
         if (t.t >= 1) {
@@ -9163,6 +9271,15 @@ const Traffic = (() => {
         else { if (car.s > sEnd) { car.s = sEnd; car.v = 0; } Object.assign(car, carPos(car)); }
       }
       car.h = Math.atan2(-car.tx, -car.tz);
+      const axles=TYPES[car.type].axles;
+      if(axles){
+        const travel=Math.hypot(car.x-oldX,car.z-oldZ);
+        car.spin=((car.spin||0)+travel/axles[0].r)%(2*Math.PI);
+        if(travel>.0001){
+          const steer=Math.atan((axles[0].f-axles[1].f)*Math.sin(car.h-oldH)/travel);
+          car.steer=lerp(car.steer||0,clamp(steer,-.5,.5),Math.min(1,dt*10));
+        }
+      }
       // полуприцеп тянется за седлом
       if (car.type === 'semi') {
         const kx = car.x - car.tx * 0.9, kz = car.z - car.tz * 0.9, dx = kx - car.tkx, dz = kz - car.tkz, dl = Math.hypot(dx, dz) || 1;
@@ -9191,16 +9308,32 @@ const Traffic = (() => {
   T.render = function (night) {
     const counts = {};
     for (const k of Object.keys(meshes)) counts[k] = 0;
-    const put = (type, x, y, z, h, color, braking) => {
+    let wheelCount=0;
+    const put = (type, x, y, z, h, color, braking,car) => {
       const m = meshes[type], i = counts[type];
       if (i >= m.cap) return;
-      _m.makeRotationY(h); _m.setPosition(x, y, z);
+      const axles=TYPES[type].axles;
+      let pitch=0;
+      if(axles && !car.turn){
+        const [front,rear]=axles,e=car.e;
+        const at=f=>World.pointOnEdge(e,car.dir>0?car.s+f:e.len-car.s-f).y;
+        const yf=at(front.f),yr=at(rear.f);
+        pitch=Math.atan2(yf-yr,front.f-rear.f);
+        y=lerp(yr,yf,-rear.f/(front.f-rear.f));
+      }
+      _m.makeRotationFromEuler(wheelRot.set(pitch,h,0)); _m.setPosition(x,y,z);
+      if(axles)for(const a of axles)for(const side of [-1,1]){
+        wheelLocal.makeRotationFromEuler(wheelRot.set(-side*(car.spin||0),(side<0?Math.PI:0)+(a.f>0?car.steer||0:0),0));
+        wheelLocal.scale(_s.set(a.w,a.r,a.r));
+        wheelLocal.setPosition(side*a.x,a.r,-a.f);
+        rims.setMatrixAt(wheelCount++,wheelWorld.multiplyMatrices(_m,wheelLocal));
+      }
       m.b.setMatrixAt(i, _m); m.d.setMatrixAt(i, _m); m.h.setMatrixAt(i, _m); m.l.setMatrixAt(i, _m); if (m.g) m.g.setMatrixAt(i, _m);
       m.b.setColorAt(i, _c.set(color)); m.l.setColorAt(i, _c.setScalar(braking ? 1.0 : 0.32 + night * 0.35));
       counts[type] = i + 1;
     };
     for (const car of T.cars) {
-      put(car.type, car.x, car.y, car.z, car.h, car.color, car.braking);
+      put(car.type, car.x, car.y, car.z, car.h, car.color, car.braking,car);
       if (car.type === 'semi') put('trailer', car.kx, car.y, car.kz, car.th, car.tcol, car.braking);
     }
     for (const [k, m] of Object.entries(meshes)) {
@@ -9209,6 +9342,7 @@ const Traffic = (() => {
       if (m.b.instanceColor) m.b.instanceColor.needsUpdate = true;
       if (m.l.instanceColor) m.l.instanceColor.needsUpdate = true;
     }
+    rims.count=wheelCount; rims.instanceMatrix.needsUpdate=true;
     T.headMat.color.setScalar(0.6 + night * 0.9);
   };
   T.clear = () => { T.cars.length = 0; T._warm = false; };
