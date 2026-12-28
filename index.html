@@ -6150,6 +6150,112 @@ const WorldGen = (() => {
     }
     World.addBox(x, z, n * 3.4, 6, ry, 'bld');
   }
+  function yardBench(b,x,y,z,ry) {
+    const cs=Math.cos(ry),sn=Math.sin(ry),wood=col('#A36A3E'),iron=col('#394247');
+    for(const side of [-1,1]) {
+      const px=x+side*.67*cs,pz=z-side*.67*sn;
+      b.prop.box(px,y-.06,pz,.1,.49,.46,iron,ry);
+      b.prop.box(px+.19*sn,y+.43,pz+.19*cs,.08,.49,.07,iron,ry);
+    }
+    b.prop.box(x,y+.43,z,1.86,.07,.47,wood,ry);
+    b.prop.box(x+.14*sn,y+.67,z+.14*cs,1.86,.22,.06,wood,ry);
+  }
+  // Общие текстуры витрин для всех городов без дополнительных мешей.
+  function displayWindow(kind) {
+    return Tex.signs2.make('display'+kind,240,96,(g,w,h)=>{
+      const rect=(color,...args)=>{g.fillStyle=color;g.fillRect(...args);};
+      rect('#27353C',0,0,w,h);
+      const colors=kind===0?['#BD7247','#E4B566','#AD5935','#E3CE93']:
+        kind===1?['#D8DBBD','#80A894','#B5CFCE','#F2EACF']:['#A8684D','#B8A262','#678988','#7D9378'];
+      for(let i=0;i<3;i++){
+        const x=i*79+4;
+        rect('#443B33',x,17,72,68);
+        rect('#FFE7B1',x+8,11,56,3);
+        for(let row=0;row<3;row++){
+          const y=77-19*row;
+          rect('#A28969',x,y,72,3);
+          for(let j=0;j<7;j++){
+            const size=7+(j*7+i*3+row*5)%8;
+            g.fillStyle=colors[(i+j+row)%4];
+            if(kind===0){g.beginPath();g.ellipse(x+6+j*10,y-4,5,3+j%2,-.4,0,Math.PI*2);g.fill();}
+            else g.fillRect(x+3+j*10,y-size,8,size);
+          }
+        }
+      }
+      const glass=g.createLinearGradient(0,0,0,h);
+      glass.addColorStop(0,'#27373eaa');glass.addColorStop(.55,'#87aabb66');glass.addColorStop(1,'#13202c99');
+      rect(glass,0,0,w,h);
+      for(const x of [32,122,201]){
+        g.fillStyle='#daedf322';g.beginPath();g.moveTo(x,0);g.lineTo(x+19,0);g.lineTo(x-17,h);g.lineTo(x-36,h);g.fill();
+      }
+    });
+  }
+  // Небольшой дом с лавкой, мощёным входом и двориком сбоку.
+  function cornerShop(b,x,y,z,ry,index,style) {
+    const sn=Math.sin(ry),cs=Math.cos(ry);
+    const at=(u,v)=>[x+u*cs+v*sn,z-u*sn+v*cs];
+    const box=(u,h,v,w,H,d,color,g=b.prop)=>{
+      const [px,pz]=at(u,v);g.box(px,y+h,pz,w,H,d,color,ry);
+    };
+    const trim=col('#EDE4D1'),metal=col('#35434A'),accent=col(SHOPS[index][1]);
+    const h=style===0?4.1:style===1?7.2:10.2;
+    const [bx,bz]=at(-2,0);
+    b.brick.box(bx,y-.6,bz,12,4.5,8,col('#D4BBA4'),ry,{noTop:true,colW:4,floorH:4,flat:true});
+    if(style) b.facade[style===1?'yellow':'beige'].box(bx,y+3.9,bz,12,h-3.9,8,col('#FFFFFF'),ry,
+      {noTop:true,colW:12,floorH:4*(h-3.9)/style,flat:true});
+    World.addBox(bx,bz,12,8,ry,'bld');
+    box(-2,h-.22,0,12.4,.28,8.38,trim);
+    if(style===2){
+      box(-2,h+.06,0,12.5,.28,8.52,metal);
+      box(1,h+.34,1.5,2.4,1.16,2,col('#888D8C'));
+    } else {
+      b.roof.gable(bx,y+h+.06,bz,12.8,8.7,1.9,col(style?'#63413A':'#405F58'),ry,trim);
+      box(.9,h+.72,1,.86,1.55,.85,col('#965C49'));
+      box(.9,h+2.27,1,1,.13,1,metal);
+    }
+    box(-2,.03,-4.07,12,3.64,.18,trim);
+    box(-2,.41,-4.2,10.86,2.12,.1,col('#354C59'),b.shopwin);
+    for(let k=-3;k<=3;k++) box(-2+k*1.8,.38,-4.27,.09,2.24,.1,metal);
+    for(const side of [-1,1]){
+      const [wx,wz]=at(-2+side*3.14,-4.262);
+      const kind=index===12||index===15?0:index===10||index===13?1:2;
+      signQuad({sign:b.sign2,prop:b.prop},wx,y+.45,wz,-sn,-cs,4.37,1.96,displayWindow(kind));
+    }
+    box(-2,2.06,-4.27,10.86,.09,.09,metal);
+    box(-2,.15,-4.34,1.64,2.4,.12,metal);
+    box(-2,.36,-4.42,1.37,2.06,.06,col('#577385'),b.glass);
+    box(-1.48,1.01,-4.48,.05,.44,.07,trim);
+    box(-2,2.56,-4.72,11.5,.12,1.25,accent);
+    box(-2,2.44,-5.33,11.5,.14,.06,accent);
+    if(index===12||index===15) for(let i=-5;i<=5;i++){
+      box(-2+i,2.69,-4.78,.5,.015,1.11,trim);
+      box(-2+i,2.44,-5.37,.5,.25,.025,trim);
+    }
+    const [sx,sz]=at(-2,-4.26);
+    signQuad({sign:b.sign2,prop:b.prop},sx,y+2.78,sz,-sn,-cs,4.65,.87,shopSign(index));
+    box(-2,3.69,-4.14,12.35,.16,.48,trim);
+    for(const u of [-7.82,3.82]) box(u,0,-4.21,.32,h-.22,.24,trim);
+    // Площадка продолжает тротуар. Полоса перед дверью остаётся свободной.
+    box(0,-.58,-6.15,16,.73,4.3,col('#BDB6A9'));
+    box(6,-.58,0,4,.73,8,col('#BDB6A9'));
+    Places.paved.push([at(-8,-8.3),at(8,-8.3),at(8,4),at(-8,4)]);
+    for(const u of [-6,2]){
+      box(u,.15,-6,2,.46,.78,col('#898274'));
+      for(let j=-1;j<=1;j++){
+        const [px,pz]=at(u+j*.59,-6);
+        b.prop.cyl(px,y+.61,pz,.35,.27,j?.29:.41,7,col(j?'#496634':'#648146'),true);
+      }
+      const [px,pz]=at(u,-6);World.addBox(px,pz,2,.78,ry,'bld');
+    }
+    for(const v of [-2,1]){
+      const [px,pz]=at(7.32,v);
+      yardBench(b,px,y+.15,pz,ry+Math.PI/2);
+      World.addBox(px,pz,.5,1.86,ry,'bld');
+    }
+    for(const u of [4.25,6,7.75]) box(u,.15,3.76,.13,1.43,.13,metal);
+    for(let k=0;k<5;k++) box(6,.32+k*.25,3.74,3.89,.19,.09,col('#97704A'));
+    const [fx,fz]=at(6,3.76);World.addBox(fx,fz,4,.14,ry,'bld');
+  }
   function playground(b, x, y, z, ry, rng) {
     const cs = Math.cos(ry), sn = Math.sin(ry), T = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
     let [px, pz] = T(0, 0); b.prop.box(px, y - 0.08, pz, 16, 0.12, 12, col('#B9A27A'), ry);
@@ -6157,12 +6263,16 @@ const WorldGen = (() => {
     // качели
     for (const s of [-1, 1]) { [px, pz] = T(-4 + s * 1.6, 2); b.prop.box(px, y, pz, 0.1, 2.3, 0.1, C1, ry); }
     [px, pz] = T(-4, 2); b.prop.box(px, y + 2.25, pz, 3.4, 0.1, 0.1, C1, ry); b.prop.box(px, y + 0.5, pz, 0.6, 0.06, 0.3, C2, ry);
+    for(const u of [-4.25,-3.75]){
+      [px,pz]=T(u,2);b.prop.box(px,y+.56,pz,.036,1.69,.036,col('#42474C'),ry);
+    }
+    Places.paved.push([T(-8,-6),T(8,-6),T(8,6),T(-8,6)]);
     // горка
     [px, pz] = T(3.5, 1); b.prop.box(px, y, pz, 1.4, 1.6, 1.4, C2, ry); b.prop.box(px, y + 1.6, pz, 1.6, 0.1, 1.6, C1, ry);
     { const [qx, qz] = T(3.5, -1.0), sg = new THREE.BoxGeometry(0.8, 0.06, 2.6); sg.rotateX(-0.55); b.prop.add(sg, mat(qx, y + 0.85, qz, 0, ry, 0), C1); }
     // песочница и лавочки
     [px, pz] = T(0, -3); b.prop.box(px, y, pz, 3, 0.3, 3, col('#8B6B4A'), ry); b.prop.box(px, y + 0.05, pz, 2.6, 0.3, 2.6, col('#E3D2A0'), ry);
-    for (const s of [-1, 1]) { [px, pz] = T(s * 6.5, -4.5); b.prop.box(px, y + 0.4, pz, 1.8, 0.08, 0.45, col('#8C6A45'), ry); }
+    for (const s of [-1, 1]) { [px, pz] = T(s * 6.5, -4.5); yardBench(b,px,y+.04,pz,ry+Math.PI); }
   }
   function cityHouse(b, x0, y, z0, ry, rng) {
     const cs = Math.cos(ry), sn = Math.sin(ry), v = rng(), hx = v < 0.38 ? 0 : v < 0.72 ? -2.4 : 1.2;
@@ -6396,6 +6506,41 @@ const WorldGen = (() => {
       } else if (t > 0.55) {
         if (!roadClear(px, pz, 12, 12, ry, 7) || !rectFree(boxes, px, pz, 18, 22, ry, 2)) continue;
         cityHouse(b, px, y, pz, ry, rng); reserve(px, pz, 18, 22, ry, 7);
+      }
+    }
+    // Дозастраиваем свободные участки после основных кварталов. Длинная
+    // трасса может проходить через город только одним концом.
+    if(isM || c.id==='vld') return;
+    const shops=c.localShops=[], choices=[12,10,15,9,19,11,17,13];
+    const seed=Math.floor(hash2(c.x|0,c.z|0,72)*choices.length);
+    for(const e of World.edges){
+      if(e.kind==='drive'||e.ring||!e.pts.some(p=>Math.hypot(p.x-cx,p.z-cz)<R)) continue;
+      for(let s=e.trimA+18;s<e.len-e.trimB-18;s+=12){
+        const f=World.edgeFrame(e,s);
+        if(Math.hypot(f.x-cx,f.z-cz)>R-12||Math.abs(f.y-y)>.14||
+           shops.some(p=>Math.hypot(p.x-f.x,p.z-f.z)<37)) continue;
+        for(const side of [1,-1]){
+          const offset=side*(e.hw+10), x=f.x+offset*f.rx,z=f.z+offset*f.rz;
+          const ry=Math.atan2(side*f.rx,side*f.rz);
+          if(Math.hypot(x-cx,z-cz)>R-6||!rectFree(boxes,x,z,17,16,ry,1.5)||
+             !roadClear(x,z,17,10,ry,3)) continue;
+          let clear=true;
+          for(let u=-8;u<=8;u+=2) for(let v=-8;v<=4;v+=2){
+            const px=x+side*(u*f.tx+v*f.rx),pz=z+side*(u*f.tz+v*f.rz);
+            const r=World.roadAt(px,pz,20);
+            const missesWalk=v===-8 && (!r||r.e!==e||r.d>e.hw+2.35);
+            if(missesWalk || (r && r.d<r.e.hw+1.7) ||
+               World.accessAt(px,pz,1.6)!==undefined||nearPath(px,pz,1.5)||
+               World.collideCircle(px,pz,1.45)||Math.abs(World.terrainH(px,pz)-y)>.54) clear=false;
+          }
+          if(!clear) continue;
+          const n=seed+shops.length;
+          cornerShop(b,x,y,z,ry,choices[n%choices.length],n%3);
+          reserve(x,z,17,16,ry,11);
+          shops.push({x,z,ry});
+          if(shops.length>=(big?5:3)) return;
+          break;
+        }
       }
     }
   }
