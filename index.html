@@ -2668,6 +2668,37 @@ const World = (() => {
     for (const nd of W.nodes) if (nd.y === undefined) nd.y = Bp(nd.x, nd.z);
     W.edges.forEach((e, i) => { e.id = i; });
   }
+  // Игровая улица под Золотыми воротами. Подбираем узлы на двух
+  // подступах к Владимиру по координатам, независимо от нумерации рёбер.
+  function connectGoldenGate() {
+    const L=CITY.vld.lmSpot;
+    if(!L) return;
+    function approach(x,z) {
+      for(const e of W.edges) if(e.kind==='road') {
+        const idx=e.pts.findIndex(p=>Math.hypot(p.x-x,p.z-z)<2);
+        if(idx>1 && idx<e.pts.length-2 && Math.min(e.cum[idx],e.len-e.cum[idx])>45)
+          return {e,idx};
+      }
+    }
+    const a=approach(2922,-848), b=approach(2780,-813);
+    if(!a || !b || a.e===b.e) return;
+    function join({e,idx}) {
+      // Сохраняем порядок остальных дорог для генератора окружения.
+      const slot=W.edges.indexOf(e), n=splitEdgeAt(e,idx);
+      W.edges.splice(slot,0,W.edges.splice(-2,1)[0]);
+      n.y=Bp(n.x,n.z);
+      return n;
+    }
+    const A=join(a), B=join(b);
+    const e=edgeFromPts(A,B,'street',null,straightPts(A.x,A.z,B.x,B.z,4));
+    W.edges.forEach((edge,i)=>edge.id=i);
+    const sn=(B.x-A.x)/e.len, cs=(B.z-A.z)/e.len;
+    // Центр арки в модели (-14,-6), ширина проёма 8,6 м.
+    L.ry=Math.atan2(sn,cs);
+    L.x=(A.x+B.x)/2+14*cs+6*sn;
+    L.z=(A.z+B.z)/2-14*sn+6*cs;
+    L.through=e.gate=true;
+  }
   function computeJunctions() {
     for (const n of W.nodes) {
       const arms = n.adj.map(a => {
@@ -3141,7 +3172,7 @@ const World = (() => {
   W.generate = async function (progress) {
     const tick = (p, label) => { progress(p, label); return new Promise(r => setTimeout(r, 0)); };
     await tick(0.03, 'Прокладываем трассы');
-    buildNetwork(); buildPads(); prepRivers(); planLandmarks(); buildStreets();
+    buildNetwork(); buildPads(); prepRivers(); planLandmarks(); buildStreets(); connectGoldenGate();
     for (const e of W.edges) for (const p of e.pts) p.y = Bp(p.x, p.z);
     computeJunctions();
     // улица между двумя слишком близкими перекрёстками: площадки налезают друг на друга — убираем её
@@ -4410,6 +4441,7 @@ const Landmarks = (() => {
     },
     vld() { // Владимир: Золотые ворота и Успенский собор
       goldenGate(-14, -6);
+      if(CITY.vld.lmSpot?.through) gateQuarter();
       paving(10, 8, 30, 34, '#B8B2A6');
       cathedral(12, 10, { w: 18, d: 22, h: 15, domes: 5, style: -1, kind: 'helmet', roof: ZINC, drumR: 2.6, drumH: 6.5 });
       belltower(26, -6, { tiers: [[6, 8, false], [5, 6, true], [3.8, 5, true, true]], top: 'spire' });
@@ -4661,6 +4693,57 @@ const Landmarks = (() => {
     geo(b.roof, new THREE.SphereGeometry(r + 0.4, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), lx, h + 1.2, lz, roofc);
     collideC(lx, lz, r + 0.9);
   }
+  // Невысокий торговый ряд оставляет открытыми обе стороны арки.
+  function gateQuarter() {
+    const trim=C('#F3E5CD'), wood=C('#5C4136');
+    const shops=[
+      [-31,-35,'yellow','#57675D','ПЕКАРНЯ','#883D32'],
+      [-31,-18,'brick','#525766','КНИГИ','#234859'],
+      [-31,7,'beige','#864F3F','ЧАЙНАЯ','#476653'],
+      [-31,24,'pink','#56606A','ЦВЕТЫ','#804254'],
+      [2,-35,'yellow','#72453B','СУВЕНИРЫ','#635039']
+    ];
+    const atlas=Tex.signs2.make('vldShops',256,240,(g,w)=>{
+      shops.forEach((row,i)=>{
+        g.fillStyle=row[5];g.fillRect(0,i*48,w,48);
+        g.strokeStyle='#EBD7A3';g.strokeRect(4,i*48+4,w-8,40);
+        g.fillStyle='#FFF0CC';g.font='bold 27px Georgia,serif';g.textAlign='center';
+        g.fillText(row[4],w/2,i*48+34);
+      });
+    });
+    shops.forEach(([u,v,style,roof],i)=>{
+      const side=u< -14?1:-1, front=u+side*5, h=i%2?10.3:7.3;
+      block(style,u,v,15,h,10,roof,Math.PI/2);
+      box(b.prop,u,h-.25,v,10.42,.28,15.4,trim);
+      box(b.prop,u,3.52,v,10.28,.2,15.2,trim);
+      box(b.prop,u+2,h+.6,v+4,.8,2.1,.85,C('#9B6752'));
+      box(b.prop,front,.01,v,.22,3.5,15,C(shops[i][5]));
+      for(const j of [-2,-1,0,1,2]){
+        const z=v+j*2.85;
+        box(b.prop,front+.14*side,.19,z,.15,2.52,j?2.46:1.64,trim);
+        box(b.prop,front+.23*side,.27,z,.08,2.32,j?2.3:1.46,j?C('#354955'):wood);
+        box(b.prop,front+.29*side,.29,z,.05,2.29,.065,trim);
+        box(b.prop,front+.29*side,2.07,z,.05,.07,j?2.3:1.46,trim);
+      }
+      const dv=(atlas[3]-atlas[1])/shops.length;
+      face(front+side*.17,2.75,v,side,0,4,.74,[atlas[0],atlas[3]-(i+1)*dv,atlas[2],atlas[3]-i*dv]);
+      // Оставляем зелёную полосу между фасадом и тротуаром.
+      box(b.prop,front+side*1.24,-.22,v,2.48,.37,15.3,C('#B9AE9A'));
+      box(b.prop,front+side*4.39,-.22,v,3.82,.37,2.6,C('#B9AE9A'));
+      box(b.prop,front+side*.68,2.64,v,1.25,.1,3.1,C(roof));
+    });
+    box(b.prop,8,-.2,-16.55,3,.34,11.7,C('#C6BCAC'));
+    box(b.prop,8,-.2,27.25,3,.34,4.5,C('#C6BCAC'));
+    for(const v of [-24,31]){
+      box(b.prop,1,-.2,v,18.6,.34,3.2,C('#C6BCAC'));
+      for(const u of [-4,4]){
+        for(const k of [-1,1]) box(b.prop,u+k*.85,0,v+2,.17,.46,.54,C('#41494B'));
+        box(b.prop,u,.46,v+2,2.25,.09,.58,wood);
+        box(b.prop,u,.52,v+2.26,2.25,.52,.08,wood);
+        collide(u,v+2,2.25,.58);
+      }
+    }
+  }
   function goldenGate(lx, lz) {
     const W = 20, D = 13, H = 13, ow = 8.6, oh = 5.6, wall = C(STONE);
     for (const s of [-1, 1]) { box(b.prop, lx + s * (W + ow) / 4, -0.8, lz, (W - ow) / 2, H + 0.8, D, wall, 0, { ao: 0.84 }); collide(lx + s * (W + ow) / 4, lz, (W - ow) / 2, D); }
@@ -4707,6 +4790,7 @@ const Landmarks = (() => {
   L.has = c => !!BUILD[c.id];
   L.build = function (bb, c, x, y, z, ry) {
     begin(L.addBuilders(bb), x, y, z, ry); BUILD[c.id](); c.lm = { x, z, name: L.NAMES[c.id] };
+    if(c.lmSpot?.through) [c.lm.x,c.lm.z]=P(-14,-6);
     // площадь без травы
     if (typeof Places !== 'undefined') { const h = (FP[c.id] || 30) * 0.62, poly = []; for (const [a, bq] of [[-h, -h], [h, -h], [h, h], [-h, h]]) poly.push(P(a, bq)); Places.paved.push(poly); }
   };
@@ -5671,6 +5755,52 @@ const WorldGen = (() => {
     koCol(id, World.addCircle(x, z, 0.3, 'pole'));
   }
 
+  // Отбойник на внешней кромке поворота. Проверяем весь пролёт до установки.
+  function bendRails(e) {
+    const W=World;
+    for(let s=70;s<e.len-70;s+=90){
+      const a=W.edgeFrame(e,s-35), b=W.edgeFrame(e,s+35);
+      const turn=a.tx*b.tz-a.tz*b.tx;
+      if(Math.abs(turn)<.17) continue;
+      const side=-Math.sign(turn), points=[];
+      for(let k=-8;k<=8;k++){
+        const f=W.edgeFrame(e,s+k*4), d=side*(e.hw+2.25);
+        const x=f.x+f.rx*d,z=f.z+f.rz*d,y=W.terrainH(x,z);
+        if(W.inCity(x,z)||!offRoad(x,z,1.2)||Math.abs(y-f.y)>1.05||
+           W.collideCircle(x,z,.55)||Places.sample(x,z).site>.15||W.isWater(x,z,-.5)) break;
+        points.push({x,z,y,f});
+      }
+      if(points.length!==17) continue;
+      (e.rails ||= []).push({s,side});
+      points.forEach(({x,z,y,f},i)=>{
+        const ch=chunkAt(x,z), g=ch.prop;
+        g.box(x,Math.min(y,f.y)-.2,z,.13,f.y-Math.min(y,f.y)+.71,.13,RC.rail);
+        if(i){
+          const p=points[i-1], len=Math.hypot(x-p.x,z-p.z),yaw=Math.atan2(p.z-z,x-p.x);
+          const end=i===1||i===16;
+          const at=(q,h)=>[q.x,q.f.y+h-(end&&(q===points[0]||q===points[16]) ? .42 : 0),q.z];
+          const panel=[at(p,.24),at(p,.56),at(points[i],.56),at(points[i],.24)];
+          g.quad(...panel,RC.rail);g.quad(...panel.reverse(),RC.rail);
+          W.addBox((x+p.x)/2,(z+p.z)/2,len,.18,yaw,'rail');
+        }
+        if(i%6!==2) return;
+        const px=x+side*f.rx*.36,pz=z+side*f.rz*.36;
+        g.box(px,y-.35,pz,.09,f.y-y+1.99,.09,RC.rail);
+        for(const dir of [-1,1]){
+          const sign=dir*Math.sign(turn);
+          const uv=Tex.signs2.make('bend'+sign,96,72,(ctx,w,h)=>{
+            ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+            ctx.fillStyle='#CB2124';ctx.fillRect(2,2,w-4,h-4);
+            ctx.translate(48,36);ctx.scale(sign,1);ctx.fillStyle='#fff';
+            ctx.beginPath();ctx.moveTo(-31,-34);ctx.lineTo(1,-34);ctx.lineTo(34,0);
+            ctx.lineTo(1,34);ctx.lineTo(-31,34);ctx.lineTo(2,0);ctx.fill();
+          });
+          const fx=-dir*f.tx,fz=-dir*f.tz;
+          signQuad({prop:g,sign:ch.sign2},px+fx*.09,f.y+1.16,pz+fz*.09,fx,fz,1.2,.9,uv);
+        }
+      });
+    }
+  }
   function buildRoadside() {
     const W = World;
     W.cameras = [];
@@ -5748,7 +5878,7 @@ const WorldGen = (() => {
         const p = W.pointOnEdge(e, s), c = W.inCity(p.x, p.z);
         if (!c || (!e.ring && Math.hypot(p.x - c.x, p.z - c.z) > c.R)) continue;
         const nearNode = W.nodes.some(n => n.discR && Math.hypot(n.x - p.x, n.z - p.z) < n.discR + 6);
-        if (nearNode) continue;
+        if (nearNode || (e.gate && Math.abs(s-e.len/2)<11)) continue;
         const rx = -p.tz, rz = p.tx;
         for (const sg of (e.kind === 'hw' ? [1, -1] : [((s / 32) | 0) % 2 ? 1 : -1])) {
           const off = e.hw + 1.6, x = p.x + rx * sg * off, z = p.z + rz * sg * off;
@@ -6468,6 +6598,13 @@ const WorldGen = (() => {
   function landmarkPath(c,L,placed) {
     const cs=Math.cos(L.ry),sn=Math.sin(L.ry),[u,v]=entrances[c.id];
     const x=L.x+u*cs+v*sn,z=L.z-u*sn+v*cs, h=c.h+.055;
+    if(L.through) {
+      for(const v of [-35,-18,7,24]){
+        const px=L.x-31*cs+v*sn,pz=L.z+31*sn+v*cs;
+        placed.push({x:px,z:pz,r:10});
+      }
+      return;
+    }
     if(c.id==='vld') pavedPath(x,z,x+46*sn,z+46*cs,5);
     // Ведём к наружному краю тротуара, исключая мосты и перекрёстки.
     const options=[];
@@ -6876,6 +7013,37 @@ const WorldGen = (() => {
           W.addCircle(px,pz,.45*scale,'tree');
       }
     }
+    const gate=W.edges.find(e=>e.gate);
+    if(gate){
+      const f=W.edgeFrame(gate,gate.len/2);
+      for(const d of [-47,-36,-24,-17,8,17,24,36,46]){
+        for(const side of [-1,1]){
+          const onPath=t=>side===1 ? [-29,-12,13,30].some(v=>Math.abs(t-v)<3) :
+            [-29,-18,37].some(v=>Math.abs(t-v)<3);
+          if(onPath(d)) continue;
+          const x=f.x+f.tx*d+side*f.rx*7.6,z=f.z+f.tz*d+side*f.rz*7.6;
+          if(W.collideCircle(x,z,2.4)||!offRoad(x,z,3)) continue;
+          if(push('birch',x,z,.71,garden()*6.28,.98,true)) W.addCircle(x,z,.29,'tree');
+          for(let k=1;k<=3;k++)if(!onPath(d+k*1.4))push('bush',x+f.tx*k*1.4,z+f.tz*k*1.4,.62,garden()*6,.91,true);
+        }
+      }
+    }
+    // Нерегулярные группы у ближней кромки полей, с просветами на съездах.
+    const vergeRng=mulberry32(1152);
+    for(const e of W.edges) if(!e.ring && (e.kind==='hw'||e.kind==='road')){
+      for(let s=65;s<e.len-70;s+=58+vergeRng()*85){
+        const side=vergeRng()<.5?1:-1, offset=e.hw+6+vergeRng()*6;
+        const count=4+Math.floor(vergeRng()*5);
+        for(let i=0;i<count;i++){
+          const f=W.edgeFrame(e,s+i*3.3), d=side*(offset+vergeRng()*3);
+          const x=f.x+d*f.rx,z=f.z+d*f.rz;
+          if(W.inCity(x,z)||W.isWater(x,z,-1)||!offRoad(x,z,4)||Places.sample(x,z).site>.12||
+             W.collideCircle(x,z,2)||W.terrainH(x,z)<f.y-3||W.pads.some(p=>W.padDist(p,x,z)<5)) continue;
+          const kind=i%3===1?'birch':'bush',scale=.59+vergeRng()*.43;
+          if(push(kind,x,z,scale,vergeRng()*6.28,.86+vergeRng()*.23)&&kind==='birch') W.addCircle(x,z,.37*scale,'tree');
+        }
+      }
+    }
     // лесополосы вдоль трасс
     for (const e of W.edges) {
       if (e.ring) continue;
@@ -7021,6 +7189,7 @@ const WorldGen = (() => {
     buildRoadside(); buildRoadsideGas(); roadLife();
     Places.build({ chunkAt, newB: newCityBuilders, M, Q, scene, G, signQuad, streetLight, church, apartment });
     buildSignals(); buildTrafficSigns();
+    for(const e of World.edges) if(!e.ring && (e.kind==='road'||e.kind==='hw')) bendRails(e);
     await tick(0.82, 'Высаживаем леса');
     makeImpostors(renderer); G.uLod.value = Q.treeLod || 200;
     buildTrees();
@@ -9479,6 +9648,7 @@ const Grass = (() => {
     for (const poly of Places.paved) { g.beginPath(); poly.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill(); }
     for (const b of World.colHash.map.values()) for (const o of b) {
       if (o.tag !== 'bld' || o._m) continue; o._m = 1;
+      if(o.t==='c'){g.beginPath();g.arc(o.x,o.z,o.r+1,0,Math.PI*2);g.fill();continue;}
       g.save(); g.translate(o.x, o.z); g.rotate(-Math.atan2(o.sn, o.cs)); g.fillRect(-o.hx - 1, -o.hz - 1, o.hx * 2 + 2, o.hz * 2 + 2); g.restore();
     }
     for (const b of World.colHash.map.values()) for (const o of b) delete o._m;
@@ -11106,6 +11276,10 @@ const MapView = (() => {
       if (o.tag !== 'bld' || seen.has(o)) continue; seen.add(o);
       const k = Math.floor((o.x - WORLD.minX) / BUCKET) + ',' + Math.floor((o.z - WORLD.minZ) / BUCKET);
       let p = layers.bld.get(k); if (!p) { p = new Path2D(); layers.bld.set(k, p); }
+      if(o.t==='c'){
+        p.moveTo(o.x+o.r,o.z);p.arc(o.x,o.z,o.r,0,Math.PI*2);p.closePath();
+        continue;
+      }
       const ax = o.cs, az = -o.sn, bx = o.sn, bz = o.cs; // локальные оси X и Z
       const P = (lx, lz) => [o.x + lx * ax + lz * bx, o.z + lx * az + lz * bz];
       const c = [P(-o.hx, -o.hz), P(o.hx, -o.hz), P(o.hx, o.hz), P(-o.hx, o.hz)];
@@ -11166,7 +11340,18 @@ const MapView = (() => {
     g.drawImage(relief, WORLD.minX, WORLD.minZ, relief.width * World.CELL * 2, relief.height * World.CELL * 2);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     bucketsIn(layers.water, x0, z0, x1, z1, p => { g.fillStyle = STYLE.water; g.fill(p); });
-    if (sz >= 0.4) bucketsIn(layers.bld, x0, z0, x1, z1, p => { g.fillStyle = STYLE.bld; g.fill(p); if (sz >= 0.8) { g.lineWidth = 1 / sz; g.strokeStyle = STYLE.bldEdge; g.stroke(p); } });
+    if(sz>=.4){
+      for(const pad of World.pads){
+        if(pad.x<x0-60||pad.x>x1+60||pad.z<z0-60||pad.z>z1+60) continue;
+        g.save();g.translate(pad.x,pad.z);g.rotate(Math.atan2(pad.uz,pad.ux));
+        g.fillStyle='#D4D6D4';g.fillRect(-pad.d/2,-pad.w/2,pad.d,pad.w);g.restore();
+      }
+      bucketsIn(layers.bld,x0,z0,x1,z1,p=>{
+        if(sz>=.8){g.save();g.translate(1.1,1.5);g.fillStyle='#AD9E88';g.fill(p);g.restore();}
+        g.fillStyle=STYLE.bld;g.fill(p);
+        if(sz>=.8){g.lineWidth=.8/sz;g.strokeStyle='#B4A48E';g.stroke(p);}
+      });
+    }
     return cv;
   }
   // плитки рисуются в пределах бюджета времени: карта открывается сразу, догружается за пару кадров.
@@ -11388,6 +11573,7 @@ const MapView = (() => {
     if (v.scale > 0.26) for (const c of CITIES) {
       if (!c.lm) continue;
       const s = toScreen(v, w, h, c.lm.x, c.lm.z); if (s[0] < -80 || s[0] > w + 80 || s[1] < -20 || s[1] > h + 20) continue;
+      if(c.lmSpot?.through) s[1]-=17;
       const t = '★ ' + c.lm.name, size = 12; g.font = `800 ${size}px Manrope`; const tw = g.measureText(t).width;
       const box = [s[0] - tw / 2 - 3, s[1] - size / 2 - 2, s[0] + tw / 2 + 3, s[1] + size / 2 + 2];
       if (boxes.some(b2 => box[0] < b2[2] && box[2] > b2[0] && box[1] < b2[3] && box[3] > b2[1])) continue;
@@ -13212,6 +13398,16 @@ const Main = (() => {
       let cx = tx + Math.sin(yaw) * dist, cz = tz + Math.cos(yaw) * dist;
       let cy = truck.y + hgt + camPitch * dist * 0.8;
       const gh = World.terrainH(cx, cz) + 1.4; if (cy < gh) cy = gh;
+      // Снижаем высокую камеру до свода, не сбрасывая угол обзора игрока.
+      const gate=CITY.vld.lmSpot;
+      if(gate?.through && Math.hypot(tx-gate.x,tz-gate.z)<120){
+        const cs=Math.cos(gate.ry),sn=Math.sin(gate.ry);
+        const lateral=(cx-gate.x)*cs-(cz-gate.z)*sn+14;
+        const depth=(cx-gate.x)*sn+(cz-gate.z)*cs+6;
+        const along=(tx-gate.x)*sn+(tz-gate.z)*cs+6;
+        const gap=depth*along<0?0:Math.min(Math.abs(depth),Math.abs(along));
+        if(Math.abs(lateral)<4.3) cy=lerp(Math.min(cy,truck.y+5.4),cy,smooth(10,27,gap));
+      }
       camPos.set(cx, cy, cz);
       const yard = Yard.city(), depot = yard && CITY[yard].depot;
       if (depot) keepDepotInView(camPos, depot);
