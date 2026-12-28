@@ -2295,7 +2295,8 @@ const World = (() => {
     const pad = addPad(type, city, ex + ux * d / 2, ez + uz * d / 2, ang, w, d, node.y);
     const pn = addNode({ id: 'pad' + pad.id, x: ex, z: ez, kind: 'pad', pad: pad.id, city });
     pn.y = node.y;
-    edgeFromPts(node, pn, 'drive', null, straightPts(node.x, node.z, ex, ez, 4));
+    const drive=edgeFromPts(node, pn, 'drive', null, straightPts(node.x, node.z, ex, ez, 4));
+    if(type==='depot') drive.depotEntry=true;
     pad.node = pn.id;
     return pad;
   }
@@ -2964,6 +2965,14 @@ const World = (() => {
       }
     }
   };
+  // При выезде от правой рампы задняя ось полуприцепа дольше остаётся справа.
+  // Один профиль для колёс, кромки асфальта и размещения объектов.
+  W.entryLength = e => Math.min(19,e.len-e.trimA);
+  W.roadWidth = (e,s,side) => {
+    if(!e.depotEntry) return e.hw;
+    const t=clamp(1-(e.len-s)/Math.max(.01,W.entryLength(e)),0,1);
+    return e.hw+(side>0 ? 7.6*Math.pow(t,1.65) : 2*t*t*t);
+  };
   W.groundAt = function (x, z) {
     let h = terrainH(x, z), surf = 'ground';
     const r = W.roadAt(x, z, 14);
@@ -2974,7 +2983,8 @@ const World = (() => {
     // раньше весь круг считался асфальтом, и углы тротуаров проезжались без бордюра
     for (const n of W.nearNodes(x, z)) if (n.ringPoly ? inPolyW(n.ringPoly, x, z) : (n.discR && Math.hypot(x - n.x, z - n.z) < n.discR - 0.6)) return { h: Math.max(h, Bp(x, z)), surf: 'road', road: r };
     if (r) {
-      const dd = r.d - r.e.hw;
+      if(r.e.depotEntry) r.y+=.02*smooth(r.e.len-6,r.e.len,r.s);
+      const dd = r.d - W.roadWidth(r.e,r.s,r.side);
       if (dd < 0 || (dd<.22 && r.e.ring && r.e.entries?.some(a=>a.side===Math.sign(r.side) && Math.abs(a.s-r.s)<a.mouth))) { h = r.y; surf = 'road'; }
       else if (dd < W.WALK && !r.e.ring && r.y > h - 0.6 && W.urban(x, z)) { h = r.y + W.CURB; surf = 'walk'; }
       else if (dd < W.SHOULDER && r.y > h - 0.6) { const sh = r.y - 0.32 * dd / W.SHOULDER; if (sh > h) { h = sh; surf = 'shoulder'; } }
@@ -4847,8 +4857,12 @@ const WorldGen = (() => {
     const st = [s0];
     for (let i = 0; i < e.cum.length; i++) { const c = e.cum[i]; if (c > s0 + 1.5 && c < s1 - 1.5) st.push(c); }
     st.push(s1);
-    if(e.entries){
-      for(const a of e.entries) for(const offset of [-a.mouth,-3.5,-2.5,-.5,.5,2.5,3.5,a.mouth]) st.push(a.s+offset);
+    if(e.depotEntry || e.entries){
+      if(e.depotEntry){
+        const length=World.entryLength(e);
+        for(let i=1;i<=20;i++) st.push(e.len-length*i/20);
+      }
+      for(const a of e.entries||[]) for(const offset of [-a.mouth,-3.5,-2.5,-.5,.5,2.5,3.5,a.mouth]) st.push(a.s+offset);
       st.sort((a,b)=>a-b);
       for(let i=st.length-1;i>0;i--) if(st[i]-st[i-1]<.001) st.splice(i,1);
     }
@@ -4898,6 +4912,28 @@ const WorldGen = (() => {
         const ch = chunkAt((a.x + b.x) / 2, (a.z + b.z) / 2);
         const L0 = [a.x - a.rx * hw, a.y, a.z - a.rz * hw], R0 = [a.x + a.rx * hw, a.y, a.z + a.rz * hw];
         const L1 = [b.x - b.rx * hw, b.y, b.z - b.rz * hw], R1 = [b.x + b.rx * hw, b.y, b.z + b.rz * hw];
+        if(e.depotEntry && a.s>=e.len-W.entryLength(e)-.001){
+          // На расширении оставляем постоянную толщину краевых линий.
+          const point=(p,sg,inset=0,dy=0)=>{
+            const d=sg*(W.roadWidth(e,p.s,sg)-inset);
+            return [p.x+p.rx*d,p.y+dy+.02*smooth(e.len-6,e.len,p.s),p.z+p.rz*d];
+          };
+          surfaceQuad(ch.asph,point(a,-1),point(a,1),point(b,1),point(b,-1),RC.W,10);
+          const city=urban(a.x,a.z);
+          for(const sg of [-1,1]){
+            const edge=p=>{const [x,y,z]=point(p,sg);return {x,y,z}};
+            const normal=p=>{
+              // Общая внешняя точка угла с бордюром двора.
+              const t=smooth(e.len-6,e.len,p.s);
+              return {x:sg*p.rx-p.tx*t,z:sg*p.rz-p.tz*t};
+            };
+            const [start,end]=sg>0?[a,b]:[b,a];
+            verge(ch,edge(start),edge(end),normal(start),normal(end),city,start.s,end.s);
+            const line=(p,d)=>point(p,sg,d,.014);
+            surfaceQuad(ch.mark,line(a,.18),line(a,.32),line(b,.32),line(b,.18),RC.white,1);
+          }
+          continue;
+        }
         const mid=(a.s+b.s)/2, entry=e.entries?.find(o=>Math.abs(mid-o.s)<o.mouth);
         const ds=entry ? Math.abs(mid-entry.s) : 0;
         const road=roadGeo(ch,e.kind);
@@ -5011,8 +5047,14 @@ const WorldGen = (() => {
       const side = (a, b) => { const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz); let nx = dz / l, nz = -dx / l; if ((a.x - pd.x) * nx + (a.z - pd.z) * nz < 0) { nx = -nx; nz = -nz; } verge(ch, a, b, { x: nx, z: nz }, { x: nx, z: nz }, city, 0, l); };
       side(c01, c11); side(c11, c10); side(c10, c00);
       // въезд: части кромки по бокам от подъезда
-      const dw = 3.6 + 0.2;
-      side(c00, P(-hu, -dw)); side(P(-hu, dw), c01);
+      const drive=W.nodeById[pd.node].adj[0].e;
+      const opening=sg=>sg*(drive.depotEntry ? W.roadWidth(drive,drive.len,sg) : drive.hw+.2);
+      for(const sg of [-1,1]){
+        const end=P(-hu,opening(sg)),outer=sg<0?c00:c01;
+        const n={x:-pd.ux,z:-pd.uz};
+        const corner=drive.depotEntry ? {x:n.x+sg*pd.vx,z:n.z+sg*pd.vz} : n;
+        verge(ch,outer,end,n,corner,city,0,hv-Math.abs(opening(sg)));
+      }
       // разметка зон
       const yl = (lu0, lv0, lu1, lv1, w2) => {
         const du = lu1 - lu0, dv = lv1 - lv0, l = Math.hypot(du, dv), nu = -dv / l * w2, nv = du / l * w2;
@@ -5287,7 +5329,7 @@ const WorldGen = (() => {
   }
   function offRoad(x, z, m = 0.4) {
     if(nearPath(x,z,m) || World.accessAt(x,z,m)!==undefined) return false;
-    const r = World.roadAt(x, z, 25); if (r && r.d < r.e.hw + m) return false;
+    const r = World.roadAt(x, z, 25); if (r && r.d < World.roadWidth(r.e,r.s,r.side) + m) return false;
     for (const n of World.nearNodes(x, z)) if (n.ringPoly && inPoly(n.ringPoly, x, z)) return false;
     return true;
   }
