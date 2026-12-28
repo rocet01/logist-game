@@ -7375,7 +7375,18 @@ const Vehicle = (() => {
     const t = canvasTex(512, 256, (g, w, h) => {
       g.fillStyle = '#1B1F24'; g.fillRect(0, 0, w, h);
       if (long) { for (let x = 8; x < w; x += 18) { const gr = g.createLinearGradient(x, 0, x + 10, 0); gr.addColorStop(0, '#9CA3AA'); gr.addColorStop(0.5, '#F4F6F8'); gr.addColorStop(1, '#8A9198'); g.fillStyle = gr; g.fillRect(x, 6, 10, h - 12); } }
-      else for (let y = 18; y < h - 8; y += 30) { const gr = g.createLinearGradient(0, y, 0, y + 16); gr.addColorStop(0, '#F4F6F8'); gr.addColorStop(1, '#8A9198'); g.fillStyle = gr; roundRect(g, 14, y, w - 28, 15, 7); g.fill(); }
+      else {
+        // Сетка в глубине воздухозаборника. Жалюзи собраны отдельно.
+        g.fillStyle='#090E13';g.fillRect(0,0,w,h);
+        g.fillStyle='#41474C';
+        for(let y=5;y<h;y+=9) for(let x=4+(y%2)*5;x<w;x+=10) g.fillRect(x,y,6,3);
+        g.fillStyle='#171C22';g.fillRect(0,0,w,74);
+        g.fillStyle='#F1F2EF';g.textAlign='center';g.textBaseline='middle';
+        g.font='900 47px Arial';
+        const letters=Array.from(name.toUpperCase());
+        letters.forEach((ch,i)=>g.fillText(ch,w/2+(i-(letters.length-1)/2)*54,38));
+        return;
+      }
       g.fillStyle = '#F4F6F8'; roundRect(g, w / 2 - 92, h / 2 - 26, 184, 52, 12); g.fill();
       g.fillStyle = '#1B1F24'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 30px Unbounded, Arial'; g.fillText(name.toUpperCase(), w / 2, h / 2 + 2);
     }, { aniso: 8 });
@@ -7604,29 +7615,78 @@ const Vehicle = (() => {
         P(F - 0.36, roofY - 0.32), P(F - 0.72, roofY, [F - 0.44, roofY - 0.02]), P(Rr + 0.12, roofY), P(Rr, roofY - 0.14, [Rr, roofY]), P(Rr, 1.14)];
       g.paint.add(extrudeProfile(prof, CW, 0.09), M4(0, 0, 0), W1);
       wsBot = [F - 0.06, 2.3]; wsTop = [F - 0.36, roofY - 0.36];
-      // декоративная полоса и двери
-      for (const s of [-1, 1]) {
-        g.dark.add(new THREE.BoxGeometry(0.012, 1.1, 0.02), M4(s * (CW / 2 + 0.002), 1.75, cabFront + 1.42), W1);
-        g.chrome.add(new THREE.BoxGeometry(0.03, 0.04, 0.22), M4(s * (CW / 2 + 0.012), 1.95, cabFront + 1.2), W1);
+      // Накладки собираются в те же буферы, что и кузов. Мелкие фаски — в один сегмент.
+      const trim=(geo,x,y,z,w,h,d,r,c=W1)=>geo.add(roundedBox(w,h,d,r,1),M4(x,y+h/2,z),c);
+      const dark=col('#878C93'),shade=col('#B7B7B7');
+      const nose=cabFront-.16;
+      // Рамка, утопленная сетка и выступающие ламели.
+      trim(g.dark,0,1.17,nose+.029,1.99,1.02,.12,.055,dark);
+      const gw=1.83,gh=.88,gz=nose-.049;
+      g.grille.quad([gw/2,1.24,gz],[-gw/2,1.24,gz],[-gw/2,1.24+gh,gz],[gw/2,1.24+gh,gz],W1,[0,0,1,0,1,1,0,1]);
+      for(let i=0;i<5;i++){
+        const y=1.245+i*.132;
+        g.dark.box(0,y,nose-.064,1.84,.057,.086,W1);
+        g.alu.box(0,y+.043,nose-.109,1.82,.014,.009,i===4?W1:shade);
       }
-      // бампер, фары, туманки
-      rbox(g.dark, 0, 0.42, cabFront + 0.05, CW + 0.04, 0.6, 0.42, 0.12);
-      for (const s of [-1, 1]) {
-        rbox(g.head, s * 0.86, 0.62, cabFront - 0.16, 0.5, 0.22, 0.08, 0.05);
-        rbox(s < 0 ? g.indL : g.indR, s * 1.12, 0.6, cabFront - 0.15, 0.22, 0.24, 0.08, 0.03);
-        rbox(s < 0 ? g.indL : g.indR, s * (CW / 2 + 0.02), 1.32, cabFront + 0.62, 0.05, 0.1, 0.24, 0.015);
-        rbox(g.head, s * 0.55, 0.47, cabFront - 0.15, 0.16, 0.1, 0.06, 0.03);
+      g.alu.box(0,2.132,nose-.042,1.84,.022,.04,W1);
+      // Нижняя секция с отдельными блоками света и защитой под номером.
+      rbox(g.dark,0,.32,cabFront+.056,2.55,.78,.46,.105);
+      trim(g.paint,0,1.075,nose+.022,2.46,.098,.14,.04);
+      trim(g.dark,0,.34,nose-.022,1.25,.64,.1,.045,dark);
+      for(const y of [.7,.79,.88])g.alu.box(0,y,nose-.08,1.09,.023,.038,shade);
+      g.alu.box(0,.345,nose-.065,1.07,.045,.065,W1);
+      for(const s of [-1,1]){
+        const ind=s<0?g.indL:g.indR;
+        trim(g.paint,s*.928,.43,nose+.005,.59,.57,.105,.04);
+        trim(g.dark,s*.928,.47,nose-.047,.53,.48,.067,.03,dark);
+        trim(g.head,s*.876,.675,nose-.082,.376,.191,.046,.019);
+        g.dark.box(s*.893,.673,nose-.109,.018,.2,.018,W1);
+        trim(ind,s*1.128,.664,nose-.081,.096,.226,.042,.018);
+        trim(g.head,s*.83,.513,nose-.08,.19,.081,.036,.013);
+        g.alu.box(s*.94,.902,nose-.082,.45,.016,.027,W1);
+        trim(ind,s*1.261,1.35,cabFront+.55,.045,.084,.18,.014);
+        // Контур двери, ручка в нише и вентиляция спальника.
+        const side=s*1.253;
+        g.dark.box(side,1.23,cabFront+1.59,.012,wsTop[1]-1.13,.014,W1);
+        g.dark.box(side,1.22,cabFront+1.23,.014,.015,.73,W1);
+        trim(g.dark,side,1.88,cabFront+1.377,.044,.137,.292,.02);
+        g.alu.box(s*1.28,1.947,cabFront+1.377,.032,.038,.216,W1);
+        for(let j=0;j<4;j++){
+          g.dark.box(side,1.41+j*.067,cabRear-.323,.022,.034,.385,W1);
+          g.paint.box(s*1.26,1.445+j*.067,cabRear-.323,.036,.021,.405,shade);
+        }
+        g.paint.box(side,2.071,cabFront+.956,.037,.043,1.27,shade);
+        // Скошенная полоса над задней частью двери.
+        for(const [y,h,c] of [[1.78,.045,shade],[1.86,.115,W1]]){
+          const x=s*1.257,z=cabFront+1.62;
+          const strip=[[x,y,z],[x,y+h,z],[x,y+h+.35,z+.69],[x,y+.35,z+.69]];
+          if(s<0)strip.reverse();
+          g.alu.quad(...strip,c);
+        }
       }
-      // решётка
-      const gw = 1.72, gh = 0.76, gz = cabFront - 0.142;
-      g.grille.quad([gw / 2, 1.3, gz], [-gw / 2, 1.3, gz], [-gw / 2, 1.3 + gh, gz], [gw / 2, 1.3 + gh, gz], W1, [0, 0, 1, 0, 1, 1, 0, 1]);
       // козырёк и спойлер
       rbox(g.paint, 0, roofY - 0.36, cabFront + 0.12, CW - 0.1, 0.12, 0.42, 0.05);
       if (sp.roof === 'high') g.paint.add(extrudeProfile([P(Rr + 0.2, roofY - 0.01), P(F - 0.9, roofY - 0.01), P(Rr + 0.5, roofY + 0.32, [F - 1.4, roofY + 0.32]), P(Rr + 0.2, roofY + 0.32), P(Rr + 0.2, roofY - 0.01)], CW - 0.3, 0.05), M4(0, 0, 0), W1);
       if (sp.lightbar) for (let k = -2; k <= 2; k++) rbox(g.amber, k * 0.4, roofY + (sp.roof === 'high' ? 0.3 : 0), cabFront + 0.95, 0.28, 0.14, 0.14, 0.04);
-      // ступени и обтекатели
-      // ступени — за передним колесом, под дверью (раньше налезали на колесо)
-      for (const s of [-1, 1]) { rbox(g.dark, s * 1.1, 0.42, cabFront + 2.05, 0.28, 0.66, 0.62, 0.05); for (const yy of [0.62, 0.92]) rbox(g.alu, s * 1.13, yy, cabFront + 2.05, 0.26, 0.04, 0.56, 0.015); }
+      // Штампованные рёбра задней стенки и воздухозаборник.
+      for(let i=-3;i<=3;i++){
+        g.paint.box(i*.26,1.49,cabRear+.104,.116,roofY-1.94,.049,shade);
+      }
+      for(const y of [1.35,roofY-.4]) g.paint.box(0,y,cabRear+.098,1.98,.084,.06,W1);
+      g.dark.box(-1,1.08,cabRear+.215,.22,roofY-1.32,.235,W1);
+      trim(g.dark,-1,roofY-.45,cabRear+.225,.34,.32,.29,.042);
+      for(let j=0;j<4;j++)g.alu.box(-1,roofY-.404+j*.062,cabRear+.378,.26,.018,.02,shade);
+      // Открытые ступени позади арки и задняя стенка ниши.
+      for(const s of [-1,1]){
+        const z=cabFront+2.045;
+        g.dark.box(s*.968,.31,z,.17,.78,.61,W1);
+        for(const dz of [-.294,.294])g.dark.box(s*1.117,.31,z+dz,.29,.78,.04,W1);
+        for(const y of [.31,.596,.882]){
+          g.alu.box(s*1.148,y,z,.304,.048,.55,W1);
+          for(let j=-2;j<=2;j++)g.dark.box(s*1.18,y+.048,z+j*.097,.21,.009,.034,W1);
+        }
+        g.paint.add(archGeo(wb,R,R+.147,R+.207,.046),M4(s>0?1.258:-1.304,0,0),W1);
+      }
       if (sp.roof !== 'low') { g.chrome.add(new THREE.CylinderGeometry(0.1, 0.1, roofY - 0.9, 12), M4(1.08, 1.0 + (roofY - 0.9) / 2, cabRear + 0.2), W1); g.dark.add(new THREE.CylinderGeometry(0.13, 0.13, 0.9, 12), M4(1.08, 2.0, cabRear + 0.2), W1); }
       // глаза водителя заметно ниже верхней кромки стекла (у низкой кабины иначе виден только потолок)
       cam = new THREE.Vector3(-0.55, Math.min(2.7, wsTop[1] - 0.42), cabFront + 1.22);
@@ -7671,16 +7731,29 @@ const Vehicle = (() => {
       const zb = -wsBot[0], yb = wsBot[1], zt = -wsTop[0], yt = wsTop[1], hw = CW / 2 - 0.16;
       const dz = zt - zb, dy = yt - yb, l = Math.hypot(dz, dy), ox = 0.105 * (dy / l), oy = 0.105 * (dz / l); // сдвиг наружу (за фаску)
       g.glass.quad([-hw, yb + oy, zb - ox], [hw, yb + oy, zb - ox], [hw - 0.06, yt + oy, zt - ox], [-hw + 0.06, yt + oy, zt - ox], W1);
+      // Окантовка с тем же наклоном, что и лобовое стекло.
+      if(!long){
+        const seal=[[-hw-.037,yb+oy-.036,zb-ox+.008],[hw+.037,yb+oy-.036,zb-ox+.008],
+          [hw-.023,yt+oy+.036,zt-ox+.008],[-hw+.023,yt+oy+.036,zt-ox+.008]];
+        g.dark.quad(...seal.reverse(),W1);
+      }
       // боковые окна
       for (const s of [-1, 1]) {
-        const x = s * (CW / 2 + 0.012), z0 = zb + 0.22, z1 = zb + 1.05, y0 = yb - 0.02, y1 = yt - 0.08;
+        const x=s*(CW/2+.014),z0=zb+.22,z1=zb+(long?1.05:1.43),y0=yb-(long ? .02:.12),y1=yt-.08;
+        if(!long){
+          const X=s*1.256;
+          const seal=[[X,y0-.044,z1+.047],[X,y0-.044,z0-.06],[X,y1+.04,z0+(zt-zb)*.9-.04],[X,y1+.04,z1+.047]];
+          if(s<0)seal.reverse();
+          g.dark.quad(...seal,W1);
+          g.dark.box(s*1.273,y0,z1-.21,.025,y1-y0,.033,W1);
+        }
         g.glass.quad([x, y0, z1], [x, y0, z0], [x, y1, z0 + (zt - zb) * 0.9], [x, y1, z1], W1);
       }
       g.dark.add(new THREE.BoxGeometry(CW - 0.2, 0.06, 0.06), M4(0, yb - 0.02, zb + 0.02), W1);
     }
     // угловые дефлекторы, дворники, рожки, номер
     if (!long) {
-      for (const s of [-1, 1]) rbox(g.dark, s * (CW / 2 - 0.02), 1.35, cabFront + 0.12, 0.1, roofY - 1.75, 0.34, 0.04);
+      for (const s of [-1, 1]) rbox(g.dark, s * (CW / 2 - 0.02), 1.24, cabFront + 0.095, 0.1, 1.03, 0.29, 0.04);
       g.dark.add(new THREE.BoxGeometry(CW + 0.06, 0.08, 0.5), M4(0, 1.12, cabFront + 0.4), W1);
     }
     const wipers = [];
@@ -7696,7 +7769,7 @@ const Vehicle = (() => {
     }
     if (sp.roof !== 'low' || long) for (const s of [-1, 1]) g.chrome.add(new THREE.CylinderGeometry(0.06, 0.09, 0.62, 10), M4(s * 0.3, (long ? roofY + 0.06 : roofY) + 0.1, (long ? -wb + 3.4 : cabFront + 1.4), Math.PI / 2, 0, 0), W1);
     {
-      const pz = (long ? cabFront - 0.34 : cabFront - 0.2) - 0.04, py = long ? 0.36 : 0.43;
+      const pz = cabFront-(long ? .38 : .26), py = long ? .36 : .465;
       g.plate.quad([0.37, py, pz], [-0.37, py, pz], [-0.37, py + 0.16, pz], [0.37, py + 0.16, pz], W1, [0, 0, 1, 0, 1, 1, 0, 1]);
       g.plate.quad([-0.37, 0.62, 1.47], [0.37, 0.62, 1.47], [0.37, 0.78, 1.47], [-0.37, 0.78, 1.47], W1, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
@@ -7713,6 +7786,11 @@ const Vehicle = (() => {
       for (const [y0, hh, live] of [[2.0, 0.62, true], [1.5, 0.3, false]]) {
         const c = new THREE.Vector3(mx, y0 + hh / 2, z), e = c.clone().sub(eye).normalize(), n = rv.clone().sub(e).normalize(), ry = Math.atan2(n.x, n.z);
         rbox(g.dark, mx, y0, z, 0.22, hh + 0.06, 0.12, 0.05, W1, ry);
+        if(live){
+          const x=mx-Math.sin(ry)*.064,back=z-Math.cos(ry)*.064;
+          g.paint.add(roundedBox(.196,.38,.044,.02,1),M4(x,y0+.398,back,0,ry),W1);
+          g.alu.box(x,y0+.159,back,.193,.024,.027,W1,ry);
+        }
         const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.19, hh), mirrorStatic);
         glass.position.set(mx + Math.sin(ry) * 0.064, y0 + 0.03 + hh / 2, z + Math.cos(ry) * 0.064); glass.rotation.y = ry;
         body.add(glass);
@@ -7732,7 +7810,17 @@ const Vehicle = (() => {
       rbox(g.tail, s * 1.02, 0.78, 1.42, 0.36, 0.16, 0.06, 0.03);
       rbox(s < 0 ? g.indL : g.indR, s * 1.2, 0.76, 1.42, 0.16, 0.2, 0.06, 0.02);
     }
-    g.dark.add(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 20), M4(0, 1.12, fifth), W1);
+    // Поперечины, настил за кабиной и балка задних фонарей.
+    for(const z of [-1.88,-1.18,.65,1.37])g.dark.box(0,.66,z,.93,.25,.13,W1);
+    g.dark.box(0,.6,1.308,2.54,.38,.141,W1);
+    g.alu.box(0,.565,1.34,2.48,.041,.105,W1);
+    g.dark.box(0,.6,1.417,.81,.209,.092,W1);
+    if(!long)for(let j=0;j<8;j++)g.alu.box(0,.967,-2+j*.091,1.23,.046,.078,W1);
+    g.dark.add(new THREE.CylinderGeometry(.66,.66,.105,24),M4(0,1.151,fifth),W1);
+    for(const side of [-1,1]){
+      g.dark.box(side*.32,1.091,fifth+.541,.38,.114,.53,W1,-side*.28);
+      g.alu.box(side*.64,1.052,fifth,.09,.09,.264,W1);
+    }
     for (const s of [-1, 1]) for (const z of [-wb * 0.55, -wb * 0.2]) rbox(g.amber, s * 1.13, 0.86, z, 0.04, 0.06, 0.1, 0.01, W1);
     rbox(g.dark, 0, 1.0, fifth + 0.2, 1.7, 0.12, 1.4, 0.04);
     // знак «Автопоезд»: три оранжевых фонаря над кабиной
@@ -7799,7 +7887,18 @@ const Vehicle = (() => {
     const front = -1.2, L = 13.6, zc = front + L / 2, R = 0.5;
     // рама и опоры
     for (const s of [-0.48, 0.48]) g.dark.add(new THREE.BoxGeometry(0.18, 0.35, L - 0.4), M4(s, 1.12, zc), W1);
-    for (const s of [-1, 1]) { g.dark.add(new THREE.BoxGeometry(0.12, 0.85, 0.12), M4(s * 1.0, 0.6, 2.0), W1); rbox(g.dark, s * 1.0, 0.05, 2.0, 0.35, 0.1, 0.35, 0.03); }
+    // На стоянке опоры касаются земли, в сцепке штоки подняты.
+    const foot=opts.parked ? .05:.45;
+    for(const s of [-1,1]){
+      g.dark.box(s*.98,.63,2,.18,.68,.19,W1);
+      g.chrome.box(s*.98,foot+.052,2,.125,.64-foot,.125,W1);
+      g.dark.box(s*.98,foot,2,.35,.055,.35,W1);
+      g.dark.box(s*.98,1.19,2,.29,.12,.42,W1);
+    }
+    g.dark.box(0,.96,2,2,.07,.08,W1);
+    g.dark.box(0,1.2,0,1.18,.1,1.35,W1);
+    g.chrome.add(new THREE.CylinderGeometry(.066,.066,.22,10),M4(0,1.1,0),W1);
+    for(const z of [0,2,4,6,8])g.dark.box(0,1.11,z,2.4,.15,.11,W1);
     rbox(g.dark, 0, 0.42, front + L - 0.2, 2.3, 0.14, 0.14, 0.04);
     for (const s of [-1, 1]) {
       rbox(g.tail, s * 0.95, 0.88, front + L + 0.02, 0.42, 0.18, 0.06, 0.04);
