@@ -5585,9 +5585,9 @@ const WorldGen = (() => {
         surfaceQuad(ch.asph,point(i,d),point(i,d+.138),point(i+1,d+.138),point(i+1,d),col(j%2?'#9D9690':'#AFAAA2'),3);
       }
     }
-    const p=loc(s+6,6.16),yaw=Math.atan2(p.tx,p.tz),g=chunkAt(p.x,p.z).prop;
+    const p=loc(s+6,6.16),g=new Geo();
     const yellow=col('#F6AA19'),steel=col('#74787D'),glass=col('#304550');
-    const box=(d,h,u,w,H,L,c)=>g.box(p.x+p.rx*d+p.tx*u,p.y+h+.018,p.z+p.rz*d+p.tz*u,w,H,L,c,yaw);
+    const box=(d,h,u,w,H,L,c)=>g.box(-d,h,u,w,H,L,c);
     box(0,.68,0,1.68,.46,3.8,yellow);box(0,1.14,1.14,1.5,.57,1.24,yellow);
     box(0,1.14,-.38,1.42,1.43,1.64,glass);box(0,2.57,-.38,1.64,.13,1.84,yellow);
     for(const d of [-.72,.72]){
@@ -5595,7 +5595,7 @@ const WorldGen = (() => {
       for(let i=0;i<5;i++)box(d*1.05,1.23,.7+i*.19,.04,.32,.08,black);
       box(d,1,-1.92,.24,.14,.08,white);
     }
-    box(.48,2.7,.1,.18,.2,.18,orange);
+    box(-.62,2.7,-1.05,.22,.17,.22,black);
     box(0,1.14,-1.23,1.56,.12,.15,black);
     box(0,2.35,-1.23,1.56,.1,.13,black);
     box(0,1.24,-1.23,.06,1.15,.09,black);
@@ -5604,18 +5604,33 @@ const WorldGen = (() => {
       box(d,.88,-1.92,.27,.09,.07,col('#BA2D20'));
     }
     for(const u of [-1.32,1.32]){
-      const rim=(d,i)=>{const a=i*Math.PI/9,v=u+.48*Math.cos(a);
-        return [p.x+p.rx*d+p.tx*v,p.y+.498+.48*Math.sin(a),p.z+p.rz*d+p.tz*v];};
-      for(let i=0;i<18;i++){
-        g.quad(rim(-.86,i),rim(.86,i),rim(.86,i+1),rim(-.86,i+1),steel);
-        for(const d of [-.86,.86]){
-          const c=[p.x+p.rx*d+p.tx*u,p.y+.498,p.z+p.rz*d+p.tz*u];
-          g.tri(c,rim(d,d>0?i+1:i),rim(d,d>0?i:i+1),black);
-        }
-      }
       for(const d of [-.9,.9])box(d,.42,u,.1,.52,1.12,yellow);
     }
-    World.addBox(p.x,p.z,1.85,3.72,yaw,'roller');
+    // Местная ось +Z вдоль дороги. Каток проходит один и тот же участок в обе стороны.
+    const machines=G.machines=new THREE.Group(),roller=new THREE.Group();
+    roller.name='road-roller';machines.add(roller);scene.add(machines);
+    const shell=new THREE.Mesh(g.build(),M.prop);
+    shell.castShadow=!!Q.shadows;shell.receiveShadow=true;roller.add(shell);
+    const drumGeo=new Geo();
+    for(let i=0;i<32;i++){
+      const rim=(x,k)=>[x,.48*Math.sin(k*Math.PI/16),.48*Math.cos(k*Math.PI/16)];
+      drumGeo.quad(rim(-.86,i),rim(.86,i),rim(.86,i+1),rim(-.86,i+1),mulc(steel,.87+.13*Math.cos(i*3)));
+      for(const x of [-.86,.86]){
+        drumGeo.tri([x,0,0],rim(x,x>0?i+1:i),rim(x,x>0?i:i+1),black);
+        if(i%4===0)drumGeo.box(x,rim(x,i)[1]*.77-.023,rim(x,i)[2]*.77,.04,.046,.046,steel);
+      }
+    }
+    const drumBuffer=drumGeo.build();
+    const drums=[-1.32,1.32].map(z=>{
+      const drum=new THREE.Mesh(drumBuffer,M.prop);
+      drum.position.set(0,.48,z);drum.castShadow=!!Q.shadows;drum.receiveShadow=true;
+      roller.add(drum);return drum;
+    });
+    // Один коллайдер зарегистрирован в ячейках всего короткого пути катка.
+    const body={t:'b',tag:'roller',hx:.95,hz:1.94,x:p.x,z:p.z,cs:1,sn:0};
+    World.colHash.insert(body,p.x-16,p.z-16,p.x+16,p.z+16);
+    const motor=G.roller={x:p.x,z:p.z,speed:0,reverse:false};
+
     // Направляющий щит перед ограждением и рабочие за ним.
     const board=loc(s-24,5.88),bg=chunkAt(board.x,board.z),angle=Math.atan2(board.tx,board.tz);
     for(const side of [-1,1]){
@@ -5637,6 +5652,54 @@ const WorldGen = (() => {
     arrow.shape='round';
     bg.prop.box(board.x,board.y+.98,board.z,.09,.7,.09,steel,angle);
     signQuad(bg,board.x-.1*board.tx,board.y+1.06,board.z-.1*board.tz,-board.tx,-board.tz,1.24,1.24,arrow);
+    const lensGeo=new THREE.CylinderGeometry(.084,.106,.17,12);
+    function beacon(parent,x,y,z){
+      const bulb=new THREE.Mesh(lensGeo,new THREE.MeshBasicMaterial({toneMapped:false}));
+      const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:Tex.glow,color:0xff9914,
+        transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
+      bulb.position.set(x,y,z);halo.position.copy(bulb.position);halo.scale.set(.94,.94,1);
+      parent.add(bulb,halo);
+      return brightness=>{
+        bulb.material.color.setRGB(.64+1.8*brightness,.13+.61*brightness,.008+.08*brightness);
+        halo.material.opacity=brightness*.85;
+      };
+    }
+    const roofLight=beacon(roller,.62,2.955,-1.05);
+    const warningLights=[-1,1].map(k=>beacon(machines,board.x+board.rx*k,board.y+1.25,board.z+board.rz*k));
+    function moveRoller(time,range){
+      machines.visible=range<220;
+      if(!machines.visible)return;
+      const cycle=time%24,reverse=cycle>=12,t=cycle%12;
+      // Секунда на плавный разгон и торможение, затем остановка перед сменой хода.
+      const travel=t<1?t*t/2:t<10?t-.5:t<11?10-(11-t)**2/2:10;
+      const u=reverse?8-travel*1.3:-5+travel*1.3;
+      const q=loc(s+u,6.16),yaw=Math.atan2(q.tx,q.tz);
+      const grade=(World.pointOnEdge(e,s+u+1.32).y-World.pointOnEdge(e,s+u-1.32).y)/2.64;
+      motor.x=body.x=q.x;motor.z=body.z=q.z;body.cs=Math.cos(yaw);body.sn=Math.sin(yaw);
+      motor.speed=1.3*clamp(Math.min(t,11-t),0,1);motor.reverse=reverse&&t<11;
+      roller.position.set(q.x,q.y+.018,q.z);
+      roller.rotation.set(-Math.atan(grade),yaw,0,'YXZ');
+      for(const drum of drums)drum.rotation.x=u/.48;
+      roofLight(.06+.94*Math.pow(.5+.5*Math.cos(time*9),5));
+      const pulse=smooth(.22,.78,.5+.5*Math.sin(time*6));
+      warningLights[0](pulse);warningLights[1](1-pulse);
+      machines.updateMatrixWorld(true);
+    }
+    // Переносные мачты питают тот же ограниченный набор источников, что и уличные фонари.
+    for(const offset of [-19,-2,14]){
+      const q=loc(s+offset,7.56),ch=chunkAt(q.x,q.z),ry=Math.atan2(q.tx,q.tz);
+      ch.prop.box(q.x,q.y,q.z,.78,.19,1.2,black,ry);
+      ch.prop.box(q.x,q.y+.19,q.z,.67,.52,1.06,yellow,ry);
+      ch.prop.cyl(q.x,q.y+.7,q.z,.076,.046,4.55,8,steel);
+      ch.prop.box(q.x,q.y+5.2,q.z,.12,.1,1.48,steel,ry);
+      for(const side of [-1,1]){
+        const x=q.x+side*.4*q.tx,z=q.z+side*.4*q.tz;
+        ch.prop.box(x,q.y+4.86,z,.42,.36,.62,black,ry);
+        ch.lamp.box(x-.1*q.rx,q.y+4.81,z-.1*q.rz,.31,.29,.52,white,ry);
+      }
+      Lamps.add(q.x,q.y+4.76,q.z,undefined,.72);
+      World.addBox(q.x,q.z,.78,1.2,ry,'barrier');
+    }
     // Модульные ограждения отделяют бригаду от потока.
     for(let i=-21;i<=19;i+=2){
       const b=loc(s+i,4.58),a=Math.atan2(b.tx,b.tz),c=(i+21)%4?white:col('#DE3723');
@@ -5735,6 +5798,7 @@ const WorldGen = (() => {
     G.updateCrew=(dt,cam)=>{
       elapsed+=dt;
       const range=Math.hypot(cam.x-p.x,cam.z-p.z);
+      moveRoller(elapsed,range);
       rods.visible=balls.visible=range<165;
       if(!rods.visible||elapsed-lastPose<(range<48?1/40:1/12))return;
       lastPose=elapsed;rods.count=balls.count=0;
@@ -11625,9 +11689,49 @@ const Sfx = (() => {
   };
   function apply() { if (master) master.gain.setTargetAtTime(A.enabled && !A.muted ? 0.85 : 0, A.ctx.currentTime, 0.05); }
   // st: { rpm, thr, speed (км/ч), offroad, on, cockpit, reversing, braking, shift, traffic, dt }
+  // Звук ремонта проходит через общий фильтр кабины и регулятор громкости.
+  let worksBus;
+  function updateWorks(st,t){
+    const m=WorldGen.roller,listener=st.listener;
+    const distance=m&&listener?Math.hypot(listener.x-m.x,listener.z-m.z):Infinity;
+    if(distance>=84||!A.enabled||A.muted){
+      if(worksBus){
+        const b=worksBus;worksBus=null;
+        b.gain.gain.setTargetAtTime(0,t,.025);
+        for(const source of b.sources)source.stop(t+.16);
+        b.sources[0].onended=()=>b.gain.disconnect();
+      }
+      return;
+    }
+    const ctx=A.ctx;
+    if(!worksBus){
+      const gain=ctx.createGain(),sources=[];
+      gain.gain.value=0;gain.connect(cabin);
+      function oscillator(type,freq,level){
+        const o=ctx.createOscillator(),v=ctx.createGain();
+        o.type=type;o.frequency.value=freq;v.gain.value=level;
+        o.connect(v).connect(gain);o.start();sources.push(o);
+        return {o,v};
+      }
+      const bass=oscillator('triangle',62,.36),diesel=oscillator('triangle',124,.15);
+      const alarm=oscillator('sine',1030,0);
+      const gravel=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),rumble=ctx.createGain();
+      gravel.buffer=noiseBuf;gravel.loop=true;
+      filter.type='bandpass';filter.frequency.value=380;filter.Q.value=.85;
+      rumble.gain.value=0;gravel.connect(filter).connect(rumble).connect(gain);gravel.start();sources.push(gravel);
+      worksBus={gain,sources,bass,diesel,alarm,rumble};
+    }
+    const b=worksBus,load=m.speed/1.3,rpm=54+19*load+Math.sin(18*t);
+    b.gain.gain.setTargetAtTime(.32*(1-smooth(45,84,distance))/(1+(distance/14)**2)*(st.cockpit ? .6:1),t,.055);
+    b.bass.o.frequency.setTargetAtTime(rpm,t,.09);
+    b.diesel.o.frequency.setTargetAtTime(rpm*2.01,t,.09);
+    b.rumble.gain.setTargetAtTime(.12+.69*load,t,.07);
+    b.alarm.v.gain.setTargetAtTime(m.reverse&&t%.94<.34 ? .16:0,t,.012);
+  }
   A.update = function (st) {
     if (!A.ctx) return;
     const c = A.ctx, t = c.currentTime, on = !!st.on, rpm = clamp(st.rpm || 700, 450, 2400), thr = on ? st.thr || 0 : 0, sp = on ? st.speed || 0 : 0, dt = st.dt || 0.016;
+    updateWorks(st,t);
     // слои двигателя: низкие/высокие обороты × нагрузка/сброс
     const hiMix = smooth(950, 1350, rpm), loadMix = clamp(thr * 1.2, 0, 1);
     for (const L of layers) {
@@ -14102,6 +14206,7 @@ const Main = (() => {
     Sky.init(scene, Q);
     const dynamic = new Set(scene.children);
     await WorldGen.build(scene, Q, prog, renderer);
+    if(WorldGen.machines)dynamic.add(WorldGen.machines);
     TirePrints.init(scene);
     GroundFX.init(scene,!Q.pbr || matchMedia("(pointer: coarse)").matches);
     Traffic.init(scene, Q.traffic, { pbr: !!Q.pbr }); Traffic.addParked(World.parked || []);
@@ -15058,7 +15163,7 @@ const Main = (() => {
     // шум встречных машин: ближе и быстрее — громче
     let trafficNoise = 0;
     if (run) for (const c of Traffic.cars) { const d = Math.hypot(c.x - truck.x, c.z - truck.z); if (d < 45) trafficNoise += (c.v / 20) * Math.pow(1 - d / 45, 2); }
-    Sfx.update({ rain: Weather.rain, skid: run ? truck.skid || 0 : 0, rpm: truck.rpm, thr: run ? truck.throttle || 0 : 0, speed: run ? truck.speedKmh : 0, offroad: truck.offroad, surface: truck.surface, on: playing && !overlay, cockpit: camMode === 'cockpit', reversing: run && truck.reversing, braking: run && truck.braking, shift: run ? truck.shiftEvent : 0, traffic: trafficNoise, dt });
+    Sfx.update({ listener:run?truck:null, rain: Weather.rain, skid: run ? truck.skid || 0 : 0, rpm: truck.rpm, thr: run ? truck.throttle || 0 : 0, speed: run ? truck.speedKmh : 0, offroad: truck.offroad, surface: truck.surface, on: playing && !overlay, cockpit: camMode === 'cockpit', reversing: run && truck.reversing, braking: run && truck.braking, shift: run ? truck.shiftEvent : 0, traffic: trafficNoise, dt });
     Radio.update(dt, { on: running(), cockpit: camMode === 'cockpit', vol: Number(S.settings.radioVol || 0.6) });
   }
   // адаптивное разрешение и эффекты: не чаще раза в 3 с, вверх — не раньше чем через 20 с после смены
