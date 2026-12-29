@@ -1362,6 +1362,16 @@ const PAD_SITES={
   tvr:{depot:{osm:'way/1291226646',lat:56.79897255,lon:35.94235935,address:'Боровлёво-2, 1Г'},
        gas:{osm:'way/366146021',lat:56.8988116,lon:35.9071589,address:'Хрустальная, 59'}}
 };
+// Три точки осевой линии в порядке движения, по OSM. Входы во дворы
+// остаются на своих местах, меняется только форма подъезда.
+const APPROACHES={
+  kln:{depot:{street:'Волоколамское ш.',way:157016832,
+    line:[[56.3271283,36.7006611],[56.3289158,36.696864],[56.3272794,36.6837325]]}},
+  tvr:{depot:{street:'Деловая ул.',way:1291226651,
+    line:[[56.8020043,35.9409458],[56.8008254,35.9439349],[56.7998242,35.9426502]]},
+    gas:{street:'Хрустальная ул.',way:635425512,
+    line:[[56.8962313,35.9069366],[56.8977866,35.9076612],[56.8988998,35.9080033]]}}
+};
 function localGeo(city,site){
   const [lat,lon]=GEO_CENTERS[city],m=111320*Math.cos(lat*Math.PI/180);
   const [du,dv]=site.offset||[0,0],scale=KM_PER_M*1000;
@@ -2321,6 +2331,24 @@ const World = (() => {
     else pad.zones = [{ kind: 'fuel', x: x - pad.vx * 8 + pad.ux * 1, z: z - pad.vz * 8 + pad.uz * 1, r: 6.5 }, { kind: 'service', x: x + pad.vx * 12 + pad.ux * 3, z: z + pad.vz * 12 + pad.uz * 3, r: 6 }];
     W.pads.push(pad); return pad;
   }
+  function approachPts(city, line, node, end, len, ux, uz) {
+    const [a,m,b]=line.map(([lat,lon])=>localGeo(city,{lat,lon}));
+    const dx=b.dx-a.dx,dz=b.dz-a.dz;
+    // Поперечное отклонение от хорды, с ограничением кривизны для автопоезда.
+    const bend=(dx*(m.dz-a.dz)-dz*(m.dx-a.dx))/(dx*dx+dz*dz);
+    const start=city==='kln' ? 26 : 18,stop=len-18,span=stop-start;
+    if(span<12) return straightPts(node.x,node.z,end.x,end.z,4);
+    const offset=clamp(bend*span,-span*span/640,span*span/640);
+    const pts=straightPts(node.x,node.z,end.x,end.z,2);
+    for(let i=1;i<pts.length-1;i++){
+      const t=(len*i/(pts.length-1)-start)/span;
+      if(t<=0 || t>=1) continue;
+      const side=offset*Math.sin(Math.PI*t)**2;
+      pts[i].x-=uz*side;
+      pts[i].z+=ux*side;
+    }
+    return pts;
+  }
   // площадка в конце короткого подъезда от узла
   function padWithDrive(type, city, node, ang, w, d, extra = 0) {
     if (typeof ang === 'object') { extra = ang.extra; ang = ang.ang; }
@@ -2336,7 +2364,9 @@ const World = (() => {
     const pad = addPad(type, city, ex + ux * d / 2, ez + uz * d / 2, ang, w, d, node.y);
     const pn = addNode({ id: 'pad' + pad.id, x: ex, z: ez, kind: 'pad', pad: pad.id, city });
     pn.y = node.y;
-    const drive=edgeFromPts(node, pn, 'drive', null, straightPts(node.x, node.z, ex, ez, 4));
+    const approach=APPROACHES[city]?.[type];
+    const pts=approach ? approachPts(city,approach.line,node,pn,len,ux,uz) : straightPts(node.x,node.z,ex,ez,4);
+    const drive=edgeFromPts(node,pn,'drive',approach?.street||null,pts);
     if(type==='depot') drive.depotEntry=true;
     if(site) pad.address=site.address;
     pad.node = pn.id;
@@ -6887,6 +6917,24 @@ const WorldGen = (() => {
     }
   }
 
+  function approachSign(b,pad,placed){
+    const e=World.nodeById[pad.node].adj[0].e;
+    if(!e.label) return;
+    const f=World.edgeFrame(e,e.len-24),off=e.hw+2.35;
+    const x=f.x+f.rx*off,z=f.z+f.rz*off;
+    const uv=Tex.signs.make('approach_'+e.label,320,96,(g,w,h)=>{
+      g.fillStyle='#164480';g.fillRect(0,0,w,h);
+      g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(4,4,w-8,h-8);
+      g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
+      fitText(g,e.label,w-24,33,800);g.fillText(e.label,w/2,28);
+      const goal=(pad.type==='gas'?'АЗС':'СКЛАД')+'   ↑';
+      fitText(g,goal,w-24,32,800);g.fillText(goal,w/2,68);
+    });
+    b.prop.cyl(x+f.tx*.13,f.y-.6,z+f.tz*.13,.055,.055,3.2,8,col('#9BA4AB'));
+    signQuad({sign:b.sign,prop:b.prop},x,f.y+1.95,z,-f.tx,-f.tz,3.6,1.08,uv);
+    placed.push({x,z,r:1.7});
+  }
+
   function buildCity(c) {
     const b = newCityBuilders(), rng = mulberry32(hash2(c.x | 0, c.z | 0, 1) * 1e9), y = c.h, placed = [];
     const group = new THREE.Group(); group.userData = { x: c.x, z: c.z, r: (c.id === 'msk' ? MSK_R + 300 : c.R + 120) };
@@ -6920,6 +6968,7 @@ const WorldGen = (() => {
     }
     // жилые кварталы вдоль улиц
     for(const site of MAP_SITES) if(site.city===c.id) mappedSite(b,site,placed);
+    for(const pad of [c.depot,c.gas]) if(pad?.address) approachSign(b,pad,placed);
     if (c.id !== 'msk') fillCity(b, c, placed, rng);
     // склад и АЗС
     if (c.depot) buildDepot(b, c.depot, c);
