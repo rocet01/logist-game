@@ -10952,23 +10952,29 @@ const Traffic = (() => {
   const nodeOf = car => World.nodeById[car.dir > 0 ? car.e.b : car.e.a];
   // траектория поворота: квадратичная кривая с опорой в центре перекрёстка, сдвинутой на полосы въезда и выезда.
   // Так машина огибает угол по своей полосе и не срезает бордюр (старая опора у хорды заезжала на тротуар)
-  function startTurn(car) {
+  function chooseExit(car) {
     const e = car.e, endId = car.dir > 0 ? e.b : e.a, node = World.nodeById[endId];
     let opts = node.adj.filter(a => a.e !== e && a.e.kind !== 'drive');
     if (!opts.length) opts = node.adj;
-    const p0 = { x: car.x, z: car.z, y: car.y, tx: car.tx, tz: car.tz, off: e.lanes[car.lane] };
+    const p0 = World.pointOnEdge(e,car.dir>0?e.len-e.trimB:e.trimA);
     const cand = opts.map(a => {
       const ne = a.e, ndir = ne.a === endId ? 1 : -1, nlane = Math.min(car.lane, ne.lanes.length - 1);
       const tmp = { e: ne, dir: ndir, lane: nlane, s: Math.min((ne.a === endId ? ne.trimA : ne.trimB) + 2, ne.len * 0.4) };
       const p2 = carPos(tmp);
-      return { a, ne, ndir, nlane, tmp, p2, cos: p0.tx * p2.tx + p0.tz * p2.tz };
+      return { a, ne, ndir, nlane, tmp, p2, cos: car.dir*(p0.tx * p2.tx + p0.tz * p2.tz) };
     });
     let pool = cand;
     const keep = f => { const r = pool.filter(f); if (r.length) pool = r; };
     keep(c => World.nodeById[c.a.other].kind !== 'exit' || Math.random() > 0.85);
     keep(c => c.cos > -0.5);                                  // разворот на перекрёстке — только если больше некуда
     if (BIG[car.type]) { keep(c => c.ne.kind !== 'street'); keep(c => c.cos > 0.3); }   // длинным — по трассам и без крутых поворотов
-    const c = pool[Math.floor(Math.random() * pool.length)], p2 = c.p2, off2 = c.ne.lanes[c.nlane];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  function startTurn(car) {
+    const e=car.e, node=nodeOf(car), c=car.exitPlan;
+    car.exitPlan=null;
+    const p0={x:car.x,z:car.z,y:car.y,tx:car.tx,tz:car.tz,off:e.lanes[car.lane]};
+    const p2=c.p2, off2=c.ne.lanes[c.nlane];
     const p1 = { x: node.x + 0.5 * (-p0.tz * p0.off - p2.tz * off2), z: node.z + 0.5 * (p0.tx * p0.off + p2.tx * off2) };
     let len = 0, px = p0.x, pz = p0.z;
     for (let i = 1; i <= 8; i++) { const u = i / 8, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), w = u * u, x = a * p0.x + b * p1.x + w * p2.x, z = a * p0.z + b * p1.z + w * p2.z; len += Math.hypot(x - px, z - pz); px = x; pz = z; }
@@ -10976,7 +10982,21 @@ const Traffic = (() => {
   }
   // на перекрёсток въезжают только с одного направления за раз: пока там поворачивает машина с другой дороги — ждём
   function canEnter(car, node) {
-    for (const o of T.cars) if (o !== car && o.turn && o.turn.node === node && o.turn.fromE !== car.e && o.turn.t < 0.97) return false;
+    const exit=car.exitPlan;
+    for(const o of T.cars){
+      if(o===car)continue;
+      // В соседних рядах приоритет у того, кто ближе к сужению.
+      if(o.e===car.e && o.dir===car.dir && o.lane!==car.lane && o.exitPlan?.ne===exit.ne &&
+         o.exitPlan.nlane===exit.nlane && (o.s>car.s || (o.s===car.s && o.lane<car.lane)))return false;
+      if(o.turn && o.turn.node===node){
+        if(o.turn.fromE!==car.e && o.turn.t<.97)return false;
+        // При сужении две попутные полосы могут вести в один и тот же ряд.
+        if(o.turn.ne===exit.ne && o.turn.ndir===exit.ndir && o.turn.nlane===exit.nlane)return false;
+      }
+      // Оставить за последней машиной на выезде место для передней части следующей.
+      if(!o.turn && o.e===exit.ne && o.dir===exit.ndir && occupies(o,exit.nlane) &&
+         o.s-tailLength(o)<exit.tmp.s+TYPES[car.type].L/2+3)return false;
+    }
     return true;
   }
 
@@ -11009,7 +11029,7 @@ const Traffic = (() => {
     for (const car of T.cars) {
       if (car.hit > 0) { car.hit -= dt; car.v = Math.max(0, car.v - 12 * dt); }
       const L = TYPES[car.type].L + (car.type === 'semi' ? 11 : 0);
-      let gap = 99;
+      let gap = 99, approachSpeed = car.vmax;
       const Lc = TYPES[car.type].L;
       if(car.e.works&&car.dir===1&&!car.turn){
         worksTraffic(car,player,pc);
@@ -11019,13 +11039,21 @@ const Traffic = (() => {
       if (!car.turn) {
         for (const o of T.cars) {
           if (o === car || o.turn || o.e !== car.e || o.dir !== car.dir || (!occupies(o,car.lane)&&!(car.change&&occupies(o,car.change.to)))) continue;
-          const d = o.s - car.s; if (d > 0 && d < gap) gap = d - (TYPES[o.type].L + Lc) / 2 - (o.type === 'semi' ? 11 : 0);
+          const d = o.s - car.s; if (d > 0) gap = Math.min(gap, d - tailLength(o) - Lc/2);
         }
         const endNode = nodeOf(car), left = car.e.len - car.s - (car.dir > 0 ? car.e.trimB : car.e.trimA);
+        // Выбираем выезд один раз, до торможения. Ожидание не меняет направление.
+        if(left<110){
+          const exit=car.exitPlan ||= chooseExit(car);
+          if(exit.ne.lanes.length<car.e.lanes.length || exit.cos<.9){
+            const speed=BIG[car.type]?6.5:exit.cos<.3?7:9;
+            approachSpeed=Math.sqrt(speed*speed+6*Math.max(0,left-2));
+          }
+        }
         // светофор впереди
         if (World.signalStop && left < 60 && World.signalStop(endNode, car.e)) gap = Math.min(gap, left - 7);
         // перекрёсток занят машиной с другой дороги — стоим у стоп-линии
-        if (left < 30 && !canEnter(car, endNode)) gap = Math.min(gap, left - 2.5);
+        if (left < 55 && !canEnter(car, endNode)) gap = Math.min(gap, left - 2.5);
       }
       // машины впереди по ходу, которых не видно по полосе: поворачивающие, только что выехавшие на нашу дорогу
       for (const o of T.cars) {
@@ -11042,7 +11070,7 @@ const Traffic = (() => {
         const rx = c.x - car.x, rz = c.z - car.z, ah = rx * car.tx + rz * car.tz, lat = Math.abs(-rx * car.tz + rz * car.tx);
         if (ah > 0 && ah < 45 && (lat < 2.8 || (car.change && lat<5.1))) gap = Math.min(gap, ah - c.r - TYPES[car.type].L / 2);
       }
-      let vt = car.turn ? Math.min(car.vmax, car.type === 'semi' || car.type === 'bus' ? 6.5 : car.turn.sharp ? 7 : 9) : car.vmax;
+      let vt = car.turn ? Math.min(car.vmax, car.type === 'semi' || car.type === 'bus' ? 6.5 : car.turn.sharp ? 7 : 9) : Math.min(car.vmax,approachSpeed);
       if(car.e.works&&car.dir>0&&!car.turn){
         const ds=car.s-car.e.works;
         if(ds>=-125&&ds<42)vt=Math.min(vt,40/3.6+Math.max(0,-52-ds)*.22);
@@ -11070,10 +11098,10 @@ const Traffic = (() => {
       } else {
         car.s += ds;
         if(car.change&&car.s>=car.change.start+car.change.len){
-          car.lane=car.change.to;car.returnRight=car.lane===0;car.change=null;
+          car.exitPlan=null;car.lane=car.change.to;car.returnRight=car.lane===0;car.change=null;
         }
         const sEnd = car.e.len - (car.dir > 0 ? car.e.trimB : car.e.trimA) - 2;
-        if (car.s > sEnd && canEnter(car, nodeOf(car))) startTurn(car);
+        if (car.s > sEnd && car.exitPlan && canEnter(car, nodeOf(car))) startTurn(car);
         else { if (car.s > sEnd) { car.s = sEnd; car.v = 0; } Object.assign(car, carPos(car)); }
       }
       car.h = Math.atan2(-car.tx, -car.tz);

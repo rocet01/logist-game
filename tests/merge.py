@@ -1,0 +1,59 @@
+"""Run with Python and Playwright Chromium in a disposable browser context."""
+from pathlib import Path
+from shutil import which
+from playwright.sync_api import sync_playwright
+
+# Force two lanes into one at five junctions. Ignore lights to isolate yielding.
+scenario = """() => {
+  Main.manual = true;
+  Main.startPlaying();
+  World.signalStop = () => false;
+  Traffic.setMax(2);
+  Traffic.scale = 1;
+  const truck = Main.debug().truck;
+  return World.crashes.map(({e}) => {
+    const node = World.nodeById[e.b], links = node.adj;
+    const link = links.find(l => l.e !== e && l.e.kind !== 'drive');
+    const exit = link.e, lanes = exit.lanes;
+    node.adj = [link];
+    exit.lanes = [lanes[0]];
+    truck.placeAt(node.x + 90, node.z + 90, 0);
+    const cars = [0,1].map(lane => {
+      const s = e.len - e.trimB - 95, p = World.edgeFrame(e,s);
+      return {e,lane,s,x:p.x+p.rx*e.lanes[lane],z:p.z+p.rz*e.lanes[lane],y:p.y,
+              tx:p.tx,tz:p.tz,h:Math.atan2(-p.tx,-p.tz),dir:1,type:'sedan',
+              v:22,vmax:22,hit:0,turn:null};
+    });
+    Traffic.cars.length = 0;
+    Traffic.cars.push(...cars);
+    const passed = new Set();
+    let distance = null;
+    for(let i=0;i<600 && passed.size<2;i++){
+      Traffic.update(.04,truck);
+      const [a,b] = cars;
+      if(!cars.every(c=>Traffic.cars.includes(c)))throw Error('Despawn on '+e.label);
+      if(cars.every(c=>c.turn?.node===node))throw Error('Concurrent merge on '+e.label);
+      for(const c of cars)if(c.e===exit)passed.add(c);
+      if(passed.size===2)distance=Math.hypot(a.x-b.x,a.z-b.z);
+    }
+    node.adj = links;
+    exit.lanes = lanes;
+    return [e.label,passed.size,distance];
+  });
+}"""
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=which("chromium"), args=["--enable-unsafe-swiftshader"])
+    page = browser.new_page(viewport={"width": 800, "height": 375}, is_mobile=True, has_touch=True)
+    page.add_init_script("""const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = f => f.name==='frame' ? (window.tick=f,0) : raf(f);""")
+    html = Path(__file__).resolve().parents[1] / "index.html"
+    page.route("http://localhost/", lambda route: route.fulfill(path=html))
+    page.goto("http://localhost/")
+    page.wait_for_function("()=>!!window.tick", timeout=120000)
+    results = page.evaluate(scenario)
+    print(results)
+    assert len(results) == 5
+    for label, passed, distance in results:
+        assert passed == 2 and distance >= 7, label
+    browser.close()
