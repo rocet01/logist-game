@@ -3104,6 +3104,19 @@ const World = (() => {
   W.atDepot = (p,x,z)=>padDist(p,x,z)<=0 || !!(p.service && servicePadAt(x,z)===p);
   const dirtGrid=new SpatialHash(32), dirtList=[];
   W.tracks=[];
+  const pitGrid=new SpatialHash(12),pitList=[];
+  W.potholes=[];
+  W.addPit=function(p){
+    W.potholes.push(p);
+    pitGrid.insert(p,p.x-1.3,p.z-1.3,p.x+1.3,p.z+1.3);
+  };
+  W.pitRadius=function(p,x,z){
+    const dx=x-p.x,dz=z-p.z;
+    return Math.hypot((dx*p.fx+dz*p.fz)/p.length,(dz*p.fx-dx*p.fz)/p.width);
+  };
+  W.pitAt=function(x,z){
+    for(const p of pitGrid.query(x,z,0,pitList))if(W.pitRadius(p,x,z)<1)return p;
+  };
   W.registerTrack=function(rows,name){
     W.tracks.push({rows,name});
     for(let i=1;i<rows.length;i++){
@@ -5321,11 +5334,41 @@ const WorldGen = (() => {
     }
   }
   // Колеи и физическая поверхность используют одну осевую линию.
+  // Лунка заменяет участок сетки внутри колеи. Тот же эллипс проверяется под колёсами.
+  function pitPanel(g,a,b,c,d,u,v,start,end,color,rng){
+    const at=(s,t)=>a.map((x,k)=>lerp(lerp(x,b[k],s),lerp(d[k],c[k],s),t));
+    const [x,h,z]=at(.5,.5),dx=c[0]+d[0]-a[0]-b[0],dz=c[2]+d[2]-a[2]-b[2];
+    const len=Math.hypot(dx,dz);
+    if(len<2.3 || h-World.terrainH(x,z)<.055)return false;
+    const pit={x,z,fx:dx/len,fz:dz/len,length:Math.min(.94,len*.22)*(.8+.2*rng()),
+      width:.28+.065*rng(),depth:Math.min(.048+.038*rng(),h-World.terrainH(x,z)-.012)};
+    World.addPit(pit);
+    const mesh=[],steps=8;
+    for(let i=0;i<=steps;i++){
+      const row=[];
+      for(let j=0;j<=4;j++){
+        const q=at(j/4,i/steps),r=World.pitRadius(pit,q[0],q[2]);
+        const rim=1-smooth(0,.32,Math.abs(r-1));
+        const inside=1-smooth(.23,1,r);
+        const edge=i===0||i===steps||j===0||j===4;
+        if(!edge)q[1]+=rim*(.014+.019*rng())-inside*pit.depth;
+        row.push({q,color:edge?color:mulc(color,(1-.78*inside+.35*rim)*(.86+.24*rng()))});
+      }
+      mesh.push(row);
+    }
+    for(let i=0;i<steps;i++)for(let j=0;j<4;j++){
+      const cell=[mesh[i][j],mesh[i][j+1],mesh[i+1][j+1],mesh[i+1][j]];
+      const l=lerp(u,v,j/4),r=lerp(u,v,(j+1)/4),t=lerp(start,end,i/steps),b=lerp(start,end,(i+1)/steps);
+      g.quad(...cell.map(k=>k.q),cell.map(k=>k.color),[l,t,r,t,r,b,l,b]);
+    }
+    return true;
+  }
   function dirtRibbon(rows,name){
     rows[0].first=true;rows[rows.length-1].last=true;
     World.registerTrack(rows,name);
     const colors=['#D2C2A4','#AC9476','#CCB797','#AC9476','#D2C2A4'].map(col);
-    let prev,dist=0;
+    const rng=mulberry32(hash2(Math.round(rows[0].x),Math.round(rows[0].z),72)*1e9);
+    let prev,dist=0,nextPit=10+rng()*11;
     rows.forEach((p,i)=>{
       const a=rows[Math.max(0,i-1)],b=rows[Math.min(i+1,rows.length-1)];
       const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
@@ -5335,9 +5378,12 @@ const WorldGen = (() => {
         const g=chunkAt(p.x,p.z).gravel;
         const next=dist+Math.hypot(p.x-a.x,p.z-a.z)/3;
         const uv=[0,.28,.38,.55,.65,1];
+        const wheel=dist*3>=nextPit && i<rows.length-3 ? (rng()<.5?1:3) : -1;
         for(let j=0;j<5;j++){
           const u=uv[j],v=uv[j+1];
-          g.quad(prev[j],prev[j+1],row[j+1],row[j],colors[j],[u,dist,v,dist,v,next,u,next]);
+          if(j===wheel && pitPanel(g,prev[j],prev[j+1],row[j+1],row[j],u,v,dist,next,colors[j],rng)){
+            nextPit=next*3+36+rng()*53;
+          }else g.quad(prev[j],prev[j+1],row[j+1],row[j],colors[j],[u,dist,v,dist,v,next,u,next]);
         }
         dist=next;
         for(const j of [0,5]){
@@ -9103,6 +9149,7 @@ const Vehicle = (() => {
       this.trailer = null; this.mass = 0;
     }
     placeAt(x, z, h) {
+      this.pitContacts=null;this.trackReset=true;
       this.x = x; this.z = z; this.h = h; this.v = 0; this.steer = 0; this.vy = 0; this.r = 0; this.gearN = 0; this.shiftT = 0;
       this.rolled = null; this.lift = 0; this.yv = 0; this.bodyY = 0; this.roadBounce = this.roadPitch = 0; this.bv = 0; this.lastHf = null; this.lastHr = null; this.ay = 0; this.ax = 0;
       this.y = World.groundAt(x, z).h;
@@ -9122,6 +9169,32 @@ const Vehicle = (() => {
       return out;
     }
     // ---------- физика: двигатель → коробка → колёса, шины с уводом, уклоны ----------
+    checkPits(dt,events){
+      const speed=Math.abs(this.v);
+      if(this.surface!=='dirt'&&!this.trailerDirt){this.pitContacts=null;return;}
+      const contacts=this.pitContacts||(this.pitContacts=[null,null,null]);
+      const steps=Math.max(1,Math.ceil(speed*dt/.35));
+      for(let axle=0;axle<3;axle++){
+        const trailer=axle===2;
+        if(trailer&&!this.trailer){contacts[axle]=null;continue;}
+        const h=trailer?this.th:this.h,sn=Math.sin(h),cs=Math.cos(h);
+        const x=trailer?this.tx:this.x,z=trailer?this.tz:this.z;
+        for(let i=1;i<=steps;i++){
+          const d=(axle===0?this.m.wb:0)-this.v*dt*(1-i/steps);
+          const px=x-sn*d,pz=z-cs*d;
+          let side=1,pit=World.pitAt(px+.97*cs,pz-.97*sn);
+          if(!pit){side=-1;pit=World.pitAt(px-.97*cs,pz+.97*sn);}
+          if(pit&&pit!==contacts[axle]&&speed>.6){
+            const power=(.12+.88*smooth(0,14,speed))*pit.depth/.08*(trailer ? .48 : 1);
+            this.bv-=.95*power;
+            this.rv-=side*.36*power;
+            this.pv+=(axle===0?-.31:.24)*power;
+            events.push({kind:'pothole',power,axle,side});
+          }
+          contacts[axle]=pit;
+        }
+      }
+    }
     update(dt, inp) {
       const sp = this.spec, m = this.m, f0 = this.forward;
       if (this.rolled) return this.rolledUpdate(dt);
@@ -9158,6 +9231,7 @@ const Vehicle = (() => {
       const f = this.forward;
       // столкновения со статикой
       const evs = this.events; evs.length = 0;
+      this.checkPits(dt,evs);
       for (const c of this.circles()) {
         const hit = World.collideCircle(c.x, c.z, c.r);
         if (!hit) continue;
@@ -10940,6 +11014,85 @@ const YSDK = (() => {
 <script>
 'use strict';
 // ================================================================
+// Следы колёс на грунтовках.
+const TirePrints=(()=>{
+  // Одна динамическая сетка, фиксированный запас отрезков для всех осей.
+  const capacity=960,step=.46;
+  const pos=new Float32Array(capacity*12),uv=new Float32Array(capacity*8);
+  const birth=new Float32Array(capacity),tone=new Float32Array(capacity);
+  const color=new Float32Array(capacity*16),points=Array(6).fill(null);
+  let geo,head=0,count=0,time=0;
+  function init(scene){
+    const tex=canvasTex(64,96,g=>{
+      g.fillStyle='rgba(255,255,255,.32)';g.fillRect(2,0,60,96);
+      g.strokeStyle='white';g.lineWidth=8;
+      for(let i=-1;i<7;i++){
+        const y=i*16;
+        g.beginPath();g.moveTo(5,y);g.lineTo(26,y+7);g.moveTo(38,y+7);g.lineTo(59,y);g.stroke();
+      }
+    },{srgb:false});
+    geo=new THREE.BufferGeometry();
+    const index=[];
+    for(let i=0;i<capacity;i++){
+      const j=i*4;
+      for(let k=0;k<4;k++)color.set([.045,.022,.009,0],(j+k)*4);
+      index.push(j,j+1,j+2,j,j+2,j+3);
+      uv.set([0,0,1,0,1,1,0,1],i*8);
+    }
+    geo.setIndex(index);geo.setDrawRange(0,0);
+    geo.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color',new THREE.BufferAttribute(color,4).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,transparent:true,
+      depthWrite:false,vertexColors:true,side:THREE.DoubleSide,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+    mesh.frustumCulled=false;mesh.renderOrder=1;scene.add(mesh);
+  }
+  function stamp(k,x,z,h,width,wet){
+    let a=points[k];
+    const span=a?Math.hypot(x-a.x,z-a.z):0;
+    if(a&&span<step)return;
+    const y=World.dirtAt(x,z);
+    if(y===undefined||World.pitAt(x,z)){points[k]=null;return;}
+    const dx=Math.cos(h)*width,dz=-Math.sin(h)*width;
+    const b={x,z,l:[x-dx,y+.014,z-dz],r:[x+dx,y+.014,z+dz]};
+    points[k]=b;
+    if(!a||span>2.8||World.pitAt((x+a.x)/2,(z+a.z)/2))return;
+    pos.set([...a.l,...a.r,...b.r,...b.l],head*12);
+    birth[head]=time;tone[head]=.37+.4*wet;
+    head=(head+1)%capacity;count=Math.min(capacity,count+1);
+    geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,count*6);
+  }
+  function update(t,dt){
+    time+=dt;
+    if(t.trackReset||t.rolled){points.fill(null);t.trackReset=false;}
+    if(!t.rolled&&Math.abs(t.v)>.08){
+      for(let axle=0;axle<3;axle++){
+        const trailer=axle===2;
+        if(trailer?!t.trailerDirt:t.surface!=='dirt'){
+          points[2*axle]=points[2*axle+1]=null;continue;
+        }
+        const h=trailer?t.th:t.h,cs=Math.cos(h),sn=Math.sin(h),d=axle===0?t.m.wb:0;
+        const x=trailer?t.tx:t.x-d*sn,z=trailer?t.tz:t.z-d*cs;
+        for(let i=0;i<2;i++){
+          const offset=i ? .97 : -.97;
+          stamp(2*axle+i,x+offset*cs,z-offset*sn,h,axle===0 ? .15 : .2,t.wet||0);
+        }
+      }
+    }
+    if(!count)return;
+    let live=false;
+    for(let i=0;i<count;i++){
+      const age=time-birth[i],strength=tone[i]*(1-smooth(24,43,age));
+      if(strength>0)live=true;
+      for(let j=3;j<16;j+=4)color[i*16+j]=strength;
+    }
+    geo.attributes.color.needsUpdate=true;
+    if(!live){count=head=0;geo.setDrawRange(0,0);}
+  }
+  return {init,update};
+})();
+
 // ЗВУК: синтез через WebAudio без файлов.
 // Дизель — настоящие такты: 6 цилиндров, выхлопные импульсы и стук
 // впрыска, отдельные записи «под нагрузкой» и «сброс газа», которые
@@ -11121,6 +11274,9 @@ const Sfx = (() => {
       case 'level': [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.25, 'triangle', 0.14, i * 0.08)); break;
       case 'camera': noise(0.08, 3000, 0.25, 'highpass'); tone(1200, 0.06, 'square', 0.06, 0.05); break;
       case 'crash': noise(0.6 * power, 380, Math.min(0.9, 0.38 * power)); tone(62, 0.35, 'sine', 0.45 * Math.min(1, power)); noise(0.25, 2600, 0.12 * Math.min(1, power), 'highpass', 0.04); break;
+      case 'pothole':
+        grain(145,.12,.68*power);grain(510,.064,.31*power);
+        tone(96,.15,'sine',.19*power,0,.51);break;
       case 'bump': noise(0.15, 280, 0.2); tone(80, 0.1, 'sine', 0.12); break;
       case 'hitch': noise(0.12, 1500, 0.3, 'bandpass'); tone(140, 0.15, 'square', 0.12, 0.1); noise(0.6, 2500, 0.15, 'highpass', 0.25); break;
       case 'fuel': for (let i = 0; i < 4; i++) tone(500 + i * 120, 0.1, 'sine', 0.08, i * 0.12); break;
@@ -13514,6 +13670,7 @@ const Main = (() => {
     Sky.init(scene, Q);
     const dynamic = new Set(scene.children);
     await WorldGen.build(scene, Q, prog, renderer);
+    TirePrints.init(scene);
     Traffic.init(scene, Q.traffic, { pbr: !!Q.pbr }); Traffic.addParked(World.parked || []);
     // весь построенный мир неподвижен: матрицы считаем один раз, а не 13 тыс. объектов каждый кадр
     for (const o of scene.children) if (!dynamic.has(o)) { o.updateMatrixWorld(true); o.traverse(c => { c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }); }
@@ -14323,6 +14480,7 @@ const Main = (() => {
     if (run) {
       const inp = gatherInput();
       const evs = truck.update(dt, inp);
+      TirePrints.update(truck,dt);
       if (S.lesson) driveLesson(inp);
       const hits = Traffic.update(dt, truck);
       const dmg0 = truck.damage;
@@ -14332,6 +14490,10 @@ const Main = (() => {
           truck.damage = clamp(truck.damage + dmg, 0, 100); Game.addCargoDamage(e.speed * 0.8);
           Sfx.play(e.speed > 4 ? 'crash' : 'bump', e.speed / 6); shake = Math.min(0.6, e.speed * 0.06);
         } else if (e.kind === 'border' && Date.now() - borderToastAt > 4000) { borderToastAt = Date.now(); UI.toast('Дальше дороги нет — граница региона', 'warn', '🚧'); }
+        else if(e.kind==='pothole'){
+          Sfx.play('pothole',e.power);
+          shake=Math.max(shake,.085*e.power);
+        }
         else if (e.kind === 'curb') {
           // бордюр: толчок, на скорости — повреждения подвески и груза
           Sfx.play('curb', e.h * e.speed * 0.5); shake = Math.max(shake, Math.min(0.35, e.h * (0.6 + e.speed * 0.08)));
