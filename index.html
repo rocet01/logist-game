@@ -5340,7 +5340,7 @@ const WorldGen = (() => {
     const [x,h,z]=at(.5,.5),dx=c[0]+d[0]-a[0]-b[0],dz=c[2]+d[2]-a[2]-b[2];
     const len=Math.hypot(dx,dz);
     if(len<2.3 || h-World.terrainH(x,z)<.055)return false;
-    const pit={x,z,fx:dx/len,fz:dz/len,length:Math.min(.94,len*.22)*(.8+.2*rng()),
+    const pit={x,z,h,slope:(c[1]+d[1]-a[1]-b[1])/len,fx:dx/len,fz:dz/len,length:Math.min(.94,len*.22)*(.8+.2*rng()),
       width:.28+.065*rng(),depth:Math.min(.048+.038*rng(),h-World.terrainH(x,z)-.012)};
     World.addPit(pit);
     const mesh=[],steps=8;
@@ -8067,8 +8067,8 @@ const WorldGen = (() => {
   // мокрый асфальт: темнее и с бликами
   let wetNow = -1;
   G.setWet = function (r) {
+    M.gravel.color.setScalar(lerp(1,0.78,Math.max(r,GroundFX.wet)));
     if (Math.abs(r - wetNow) < 0.01) return; wetNow = r;
-    M.gravel.color.setScalar(lerp(1,0.78,r));
     for (const m of [M.roadHw, M.roadRd, M.roadSt, M.roadDrive, M.asphalt, M.concrete, M.walk]) {
       if (!m) continue; if (m.userData.r0 === undefined) m.userData.r0 = m.roughness;
       if (m.isMeshStandardMaterial) m.roughness = lerp(m.userData.r0, 0.38, r);
@@ -8939,6 +8939,7 @@ const Vehicle = (() => {
     }
 
     const add = (geo, m, sh = true) => { if (!geo.empty) { const me = geoMesh(geo, m, sh); body.add(me); return me; } };
+    GroundFX.paint(paint);
     add(g.paint, paint); add(g.dark, M.dark); add(g.chrome, M.chrome); add(g.alu, M.alu);
     const glassMesh = add(g.glass, M.glass, false);
     add(g.head, M.head, false); add(g.tail, M.tail, false); add(g.amber, M.amber, false); add(g.indL, M.indL, false); add(g.indR, M.indR, false);
@@ -9189,7 +9190,7 @@ const Vehicle = (() => {
             this.bv-=.95*power;
             this.rv-=side*.36*power;
             this.pv+=(axle===0?-.31:.24)*power;
-            events.push({kind:'pothole',power,axle,side});
+            events.push({kind:'pothole',power,axle,side,pit});
           }
           contacts[axle]=pit;
         }
@@ -9316,8 +9317,8 @@ const Vehicle = (() => {
       const sp = this.spec, m = this.m, R = m.R, wb = m.wb;
       const load = this.trailer ? 6800 + this.mass * 1000 : 0, mass = 7600 + load, mEff = mass * 0.6;
       // поломки: мотор теряет мощность и троит, тормоза слабеют, машину уводит в сторону
-      const dirt=this.surface==='dirt', rain=clamp(this.wet||0,0,1);
-      const dmg=this.damage||0, wet=1-(dirt ? .39 : .26)*rain;
+      const dirt=this.surface==='dirt', rain=clamp(this.wet||0,0,1),soilWet=Math.max(rain,GroundFX.wet);
+      const dmg=this.damage||0, wet=1-(dirt ? .39*soilWet : .26*rain);
       const mu=(this.offroad ? .62 : dirt ? .74 : .95)*wet;
       const dmgF = (1 - 0.42 * smooth(35, 100, dmg)) * (this.misfire > 0 ? 0.3 : 1);
       const Tpk = (1300 + 900 * sp.power) * dmgF;
@@ -9452,7 +9453,7 @@ const Vehicle = (() => {
         const rA = { x: -ft.x * L, z: -ft.z * L }, rC = { x: -ft.x * c, z: -ft.z * c }, om = this.trw || 0;
         const vA = { x: vK.x + om * rA.z, z: vK.z - om * rA.x };
         const u = vA.x * ft.x + vA.z * ft.z, wl = vA.x * lt.x + vA.z * lt.z, alpha = Math.atan2(wl, Math.max(1, Math.abs(u)));
-        const FzT = mt * 9.81 * c / L, lock = brk > 0.75 && va > 8 && ((this.wet || 0) > 0.3 || (this.damage || 0) > 60) ? 0.7 : 1, muT = (this.trailerDirt ? .64*(1-.39*rain) : (this.offroad ? .55 : .8)*(1-.26*rain))*lock;
+        const FzT = mt * 9.81 * c / L, lock = brk > 0.75 && va > 8 && ((this.wet || 0) > 0.3 || (this.damage || 0) > 60) ? 0.7 : 1, muT = (this.trailerDirt ? .64*(1-.39*Math.max(rain,GroundFX.wet)) : (this.offroad ? .55 : .8)*(1-.26*rain))*lock;
         // тормоза прицепа (с АБС — ниже порога блокировки) и «круг трения»: тормозящее колесо хуже держит вбок
         const Fb = Math.min(aSvc * mt, muT * FzT * (lock < 1 ? 0.95 : 0.7)) * Math.sign(u || 1);
         const cap = Math.sqrt(Math.max(0.12, 1 - Math.pow(Fb / (muT * FzT), 2)));
@@ -11014,6 +11015,127 @@ const YSDK = (() => {
 <script>
 'use strict';
 // ================================================================
+// Вода в выбоинах, пыль и грязь из-под колёс.
+const GroundFX=(()=>{
+  let water,spray,particles,head=0,carry=0,wet=0;
+  const rng=mulberry32(7911);
+  function paint(mat){
+    const mud=mat.userData.mud={value:0};
+    mat.onBeforeCompile=sh=>{
+      sh.uniforms.mud=mud;
+      sh.vertexShader='varying vec3 cabPos;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncabPos=position;');
+      sh.fragmentShader='varying vec3 cabPos; uniform float mud;\n'+sh.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 st=vec2(cabPos.x+cabPos.z,cabPos.y);
+        float grit=fract(sin(dot(floor(st*58.),vec2(12.9898,78.233)))*43758.5453);
+        float level=1.-smoothstep(.38,1.65+grit*.52,st.y);
+        float splash=level*(.48+.38*grit)+step(.94,grit)*level*.55;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.095,.044)*(.6+grit),min(.93,splash*mud));
+      `);
+    };
+  }
+  function init(scene,mobile){
+    // Наклон берём у полотна, края воды скрываются под стенками ямы.
+    const verts=[],uv=[];
+    for(const p of World.potholes){
+      const point=a=>{
+        const u=Math.cos(a)*p.length*.94,v=Math.sin(a)*p.width*.93;
+        return [p.x+p.fx*u-p.fz*v,p.h+p.slope*u-.012,p.z+p.fz*u+p.fx*v];
+      };
+      for(let i=0;i<12;i++)verts.push(p.x,p.h-.012,p.z,...point((i+1)*Math.PI/6),...point(i*Math.PI/6));
+    }
+    const pools=new THREE.BufferGeometry();
+    pools.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));pools.computeVertexNormals();
+    for(let i=0;i<verts.length;i+=3)uv.push(verts[i],verts[i+2]);
+    pools.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    const ripple=canvasTex(128,128,c=>{
+      c.fillStyle='#777';c.fillRect(0,0,128,128);
+      for(let i=0;i<65;i++){
+        c.strokeStyle=i%2?'#555':'#aaa';
+        c.beginPath();c.arc(10+108*rng(),10+108*rng(),2+rng()*7,0,Math.PI*2);c.stroke();
+      }
+    },{repeat:true,srgb:false,aniso:1});
+    water=new THREE.Mesh(pools,new THREE.MeshStandardMaterial({color:0x786952,roughness:.21,metalness:.13,transparent:true,depthWrite:false,envMapIntensity:1.05,bumpMap:ripple,bumpScale:.0018}));
+    water.visible=false;scene.add(water);
+    const n=mobile?96:192,g=new THREE.BufferGeometry();
+    particles=Array.from({length:n},()=>({life:0}));
+    for(const [name,size] of [['position',3],['color',4],['diameter',1]])
+      g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(n*size),size).setUsage(THREE.DynamicDrawUsage));
+    const map=canvasTex(64,64,c=>{
+      const a=c.createRadialGradient(32,32,0,32,32,32);
+      a.addColorStop(0,'white');a.addColorStop(.4,'rgba(255,255,255,.62)');a.addColorStop(1,'rgba(255,255,255,0)');
+      c.fillStyle=a;c.fillRect(0,0,64,64);
+    });
+    const m=new THREE.PointsMaterial({map,vertexColors:true,transparent:true,depthWrite:false});
+    m.onBeforeCompile=sh=>{sh.vertexShader='attribute float diameter;\n'+sh.vertexShader.replace('gl_PointSize = size;','gl_PointSize = size * diameter;');};
+    spray=new THREE.Points(g,m);spray.frustumCulled=false;spray.visible=false;spray.renderOrder=2;scene.add(spray);
+  }
+  function emit(x,y,z,h,side,v,burst){
+    const dust=!burst&&rng()>wet,scale=Math.min(1,Math.abs(v)/12);
+    const p=particles[head];head=(head+1)%particles.length;
+    const out=side*(.35+rng()*(burst?5:1.8)),back=v*(.04+rng()*.16);
+    p.x=x;p.y=y+.09;p.z=z;p.floor=y;
+    p.dx=Math.cos(h)*out+Math.sin(h)*back;p.dz=-Math.sin(h)*out+Math.cos(h)*back;
+    p.dy=dust ? .24+rng()*.65:(burst?2.3:1.1)*(.5+scale)*(.45+rng());
+    p.life=p.max=dust?1+rng()*.8:1.1;p.dust=dust;
+    p.size=dust ? .85+rng()*.6:.075+rng()*(burst ? .235:.14);
+    p.alpha=dust ? .125+.19*scale:1;
+    p.tint=dust ? .7+rng()*.3:burst ? .065+rng()*.21:.065+rng()*.10;
+  }
+  function update(t,dt,events){
+    wet=Math.max(t.wet||0,wet-dt/42);
+    water.visible=wet>.12;water.material.opacity=.84*smooth(.12,.72,wet);
+    if(water.visible){
+      water.material.bumpScale=.00025+.0025*(t.wet||0);
+      water.material.bumpMap.offset.x=(water.material.bumpMap.offset.x+dt*.036)%1;
+    }
+    const speed=Math.abs(t.v),dirt=t.surface==='dirt';
+    const mud=t.m.paint.userData.mud;
+    if(!t.rolled&&speed>.7){
+      if(dirt)mud.value=Math.min(1,mud.value+dt*speed*(.00036+.0024*wet));
+      else mud.value=Math.max(0,mud.value-dt*(t.wet||0)*.023);
+      if(dirt||t.trailerDirt){
+        carry+=dt*Math.min(42,speed*3);
+        for(;carry>=1;carry--){
+          for(const trailer of [false,true]){
+            if(trailer?!t.trailerDirt:!dirt)continue;
+            const h=trailer?t.th:t.h;
+            for(const side of [-1,1]){
+              const x=(trailer?t.tx:t.x)+side*Math.cos(h),z=(trailer?t.tz:t.z)-side*Math.sin(h);
+              const y=World.dirtAt(x,z);
+              if(y!==undefined)emit(x,y,z,h,side,t.v,false);
+            }
+          }
+        }
+      }
+      if(wet>.2)for(const e of events)if(e.kind==='pothole'){
+        const p=e.pit;
+        for(let i=0;i<Math.ceil(40*wet*e.power);i++)emit(p.x,p.h,p.z,e.axle===2?t.th:t.h,e.side,t.v,true);
+        if(e.axle!==2)mud.value=Math.min(1,mud.value+.05*wet*e.power);
+      }
+    }
+    const a=spray.geometry.attributes;
+    let n=0;
+    for(const p of particles){
+      if(p.life<=0)continue;
+      p.life-=dt;p.x+=p.dx*dt;p.z+=p.dz*dt;p.y+=p.dy*dt;
+      if(!p.dust)p.dy-=9.81*dt;
+      if(p.y<p.floor||p.life<=0){p.life=0;continue;}
+      const k=p.life/p.max,c=p.tint;
+      a.position.setXYZ(n,p.x,p.y,p.z);
+      a.color.setXYZW(n,c,c*.69,c*.39,k*p.alpha);
+      a.diameter.setX(n++,p.size*(p.dust?2.6-2.1*k:1));
+    }
+    spray.visible=n>0;
+    if(n){
+      spray.material.color.setScalar(1-.88*Sky.night);
+      spray.geometry.setDrawRange(0,n);
+      a.position.needsUpdate=a.color.needsUpdate=a.diameter.needsUpdate=true;
+    }
+  }
+  return {init,paint,update,get wet(){return wet;}};
+})();
+
 // Следы колёс на грунтовках.
 const TirePrints=(()=>{
   // Одна динамическая сетка, фиксированный запас отрезков для всех осей.
@@ -11076,7 +11198,7 @@ const TirePrints=(()=>{
         const x=trailer?t.tx:t.x-d*sn,z=trailer?t.tz:t.z-d*cs;
         for(let i=0;i<2;i++){
           const offset=i ? .97 : -.97;
-          stamp(2*axle+i,x+offset*cs,z-offset*sn,h,axle===0 ? .15 : .2,t.wet||0);
+          stamp(2*axle+i,x+offset*cs,z-offset*sn,h,axle===0 ? .15 : .2,GroundFX.wet);
         }
       }
     }
@@ -11842,7 +11964,7 @@ const Game = (() => {
   };
   G.repairFree = function (truckSim) {
     const tr = G.activeTruck(); if (truckSim.damage < 0.5 && !truckSim.flat) return;
-    tr.damage = 0; truckSim.damage = 0; truckSim.flat = 0; G.adUsed('repair');
+    tr.damage = 0; truckSim.damage = 0; truckSim.flat = 0; tr.mud=truckSim.m.paint.userData.mud.value=0; G.adUsed('repair');
     emit('toast', { t: 'Ремонт за счёт сервиса · грузовик как новый', k: 'good', i: '🔧' }); emit('sfx', 'repair');
     G.save(); emit('change');
   };
@@ -11872,7 +11994,7 @@ const Game = (() => {
     const tr = G.activeTruck(); tr.damage = truckSim.damage;
     const cost = G.repairCost(tr); if (tr.damage < 0.5) return;
     if (S.money < cost) return emit('toast', { t: 'Недостаточно денег на ремонт', k: 'bad' });
-    G.addMoney(-cost, 'trip'); tr.damage = 0; truckSim.damage = 0; truckSim.flat = 0;
+    G.addMoney(-cost, 'trip'); tr.damage = 0; truckSim.damage = 0; truckSim.flat = 0; tr.mud=truckSim.m.paint.userData.mud.value=0;
     emit('toast', { t: `Грузовик как новый · ${fmtMoney(cost)}`, k: 'good', i: '🔧' }); emit('sfx', 'repair');
     G.save(); emit('change');
   };
@@ -12096,7 +12218,7 @@ const Game = (() => {
     S.time += dt * TIME_SCALE / 60;
     S.stats.playMs += dt * 1000;
     const tr = G.activeTruck();
-    tr.fuel = truck.fuel; tr.damage = truck.damage;
+    tr.fuel = truck.fuel; tr.damage = truck.damage; tr.mud=truck.m.paint.userData.mud.value;
     // пробег
     kmAcc += (truck.dist || 0) * KM_PER_M;
     if (kmAcc > 1) { const k = Math.floor(kmAcc); kmAcc -= k; S.stats.km += k; tr.km += k; }
@@ -13671,6 +13793,7 @@ const Main = (() => {
     const dynamic = new Set(scene.children);
     await WorldGen.build(scene, Q, prog, renderer);
     TirePrints.init(scene);
+    GroundFX.init(scene,!Q.pbr || matchMedia("(pointer: coarse)").matches);
     Traffic.init(scene, Q.traffic, { pbr: !!Q.pbr }); Traffic.addParked(World.parked || []);
     // весь построенный мир неподвижен: матрицы считаем один раз, а не 13 тыс. объектов каждый кадр
     for (const o of scene.children) if (!dynamic.has(o)) { o.updateMatrixWorld(true); o.traverse(c => { c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }); }
@@ -13727,7 +13850,7 @@ const Main = (() => {
     const tr = Game.activeTruck();
     if (truck) { truck.dispose(scene); }
     truck = new Vehicle.Truck(tr.type, tr.color);
-    truck.fuel = tr.fuel; truck.damage = tr.damage;
+    truck.fuel = tr.fuel; truck.damage = tr.damage; truck.m.paint.userData.mud.value=clamp(tr.mud||0,0,1);
     scene.add(truck.group);
     let pos = S.pos;
     if (!pos || !isFinite(pos.x) || World.collideCircle(pos.x, pos.z, 1.5) || World.waterLevel(pos.x, pos.z) > World.terrainH(pos.x, pos.z) + 0.3) pos = depotStart();
@@ -14480,6 +14603,7 @@ const Main = (() => {
     if (run) {
       const inp = gatherInput();
       const evs = truck.update(dt, inp);
+      GroundFX.update(truck,dt,evs);
       TirePrints.update(truck,dt);
       if (S.lesson) driveLesson(inp);
       const hits = Traffic.update(dt, truck);
