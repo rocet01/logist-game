@@ -2318,6 +2318,7 @@ const World = (() => {
 
   // -------- площадки: склады и АЗС с подъездами --------
   W.pads = [];
+  const servicePads=[];
   function dirAt(node, e) {
     const fromA = e.a === node.id, p = e.pts, k = Math.min(3, p.length - 1);
     const q = fromA ? p[k] : p[p.length - 1 - k];
@@ -2369,11 +2370,17 @@ const World = (() => {
     const drive=edgeFromPts(node,pn,'drive',approach?.street||null,pts);
     if(type==='depot') drive.depotEntry=true;
     if(site) pad.address=site.address;
-    // Южный проезд Клинавтотранса (OSM 1219758366). Координаты в осях двора.
-    if(city==='kln' && type==='depot'){
-      const edge=-w/2;
-      pad.service={edge,limit:20,rects:[[0,16,edge-9,edge],[-12,24,edge-41,edge-9]],
-        height:v=>pad.y+.02+.16*clamp((edge-v)/9,0,1)};
+    // Клинавтотранс (1219758366) и Боровлёво-2, 1В (210649806).
+    // У второго корпуса рампы поперёк оси проезда, со стороны реки.
+    if(type==='depot' && (city==='kln'||city==='tvr')){
+      const edge=-w/2, cross=city==='tvr';
+      const yard=cross?[-5,34,edge-35,edge-9]:[-12,24,edge-41,edge-9];
+      const [l,r,b,t]=yard;
+      pad.service={cross,limit:20,rects:[[0,16,edge-9,edge],yard],
+        height:v=>pad.y+.02+.16*clamp((edge-v)/9,0,1),
+        // Смещение вдоль фасада и расстояние от него в сторону двора.
+        local:(offset,dist)=>cross?[r-dist,(b+t)/2+offset]:[(l+r)/2+offset,b+dist]};
+      servicePads.push(pad);
     }
     pad.node = pn.id;
     return pad;
@@ -2875,11 +2882,11 @@ const World = (() => {
     bays.forEach((d,i)=>d.number=String(i+1).padStart(2,'0'));
     const serviceDocks=[];
     if(pd.service){
-      const [l,r,back]=pd.service.rects[1],th=Math.atan2(-pd.vx,-pd.vz);
-      for(const v of [-10,0,10]){
-        const u=(l+r)/2+v;
-        serviceDocks.push({v,u,number:'Б'+(serviceDocks.length+1),th,
-          rear:P(u,back+3.6),king:P(u,back+16)});
+      const {cross,local}=pd.service;
+      const th=cross?Math.atan2(pd.ux,pd.uz):Math.atan2(-pd.vx,-pd.vz);
+      for(const v of (cross?[-7,0,7]:[-10,0,10])){
+        const number=(cross?'В':'Б')+(serviceDocks.length+1);
+        serviceDocks.push({v,number,th,rear:P(...local(v,3.6)),king:P(...local(v,16))});
       }
     }
     return (pd._lay = { slots, docks:bays, officeEdge, serviceDocks });
@@ -3084,20 +3091,42 @@ const World = (() => {
   const accessGrid = new SpatialHash(32), accessList = [];
   W.parking = [];
   W.indexAccess = (x,z,r,a)=>accessGrid.insert(a,x-r,z-r,x+r,z+r);
-  W.serviceAt = function(x,z,margin=0) {
-    const p=CITY.kln.depot, a=p.service, dx=x-p.x,dz=z-p.z;
-    if(Math.abs(dx)>85+margin || Math.abs(dz)>85+margin) return;
-    const u=dx*p.ux+dz*p.uz,v=dx*p.vx+dz*p.vz;
-    for(const [l,r,b,t] of a.rects)
-      if(u>=l-margin && u<=r+margin && v>=b-margin && v<=t+margin) return a;
-  };
-  W.atDepot = (p,x,z)=>padDist(p,x,z)<=0 || !!(p.service && W.serviceAt(x,z));
-  W.accessAt = function(x,z,margin=0) {
-    const service=W.serviceAt(x,z,margin);
-    if(service){
-      const p=CITY.kln.depot;
-      return service.height((x-p.x)*p.vx+(z-p.z)*p.vz);
+  function servicePadAt(x,z,margin=0){
+    for(const p of servicePads){
+      const dx=x-p.x,dz=z-p.z;
+      if(Math.abs(dx)>85+margin || Math.abs(dz)>85+margin) continue;
+      const u=dx*p.ux+dz*p.uz,v=dx*p.vx+dz*p.vz;
+      for(const [l,r,b,t] of p.service.rects)
+        if(u>=l-margin && u<=r+margin && v>=b-margin && v<=t+margin) return p;
     }
+  }
+  W.serviceAt = (x,z)=>servicePadAt(x,z)?.service;
+  W.atDepot = (p,x,z)=>padDist(p,x,z)<=0 || !!(p.service && servicePadAt(x,z)===p);
+  const dirtGrid=new SpatialHash(32), dirtList=[];
+  W.tracks=[];
+  W.registerTrack=function(rows,name){
+    W.tracks.push({rows,name});
+    for(let i=1;i<rows.length;i++){
+      const a=rows[i-1],b=rows[i],r=Math.max(a.w,b.w);
+      dirtGrid.insert({a,b},Math.min(a.x,b.x)-r,Math.min(a.z,b.z)-r,Math.max(a.x,b.x)+r,Math.max(a.z,b.z)+r);
+    }
+  };
+  W.dirtAt=function(x,z,margin=0){
+    let best=Infinity,h;
+    for(const {a,b} of dirtGrid.query(x,z,margin,dirtList)){
+      const q=segClosest(x,z,a.x,a.z,b.x,b.z);
+      if(q.d>=best || q.d>lerp(a.w,b.w,q.t)+margin) continue;
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const along=(x-a.x)*dx+(z-a.z)*dz;
+      if((a.first && along<0)||(b.last && along>dx*dx+dz*dz)) continue;
+      best=q.d;h=lerp(a.h,b.h,q.t);
+    }
+    return h;
+  };
+  W.accessAt = function(x,z,margin=0,skipDirt=false) {
+    if(!skipDirt){const dirt=W.dirtAt(x,z,margin);if(dirt!==undefined)return dirt;}
+    const p=servicePadAt(x,z,margin);
+    if(p) return p.service.height((x-p.x)*p.vx+(z-p.z)*p.vz);
     for(const a of accessGrid.query(x,z,margin,accessList)){
       const dx=x-a.ox,dz=z-a.oz,u=dx*a.ux+dz*a.uz,v=Math.abs(dz*a.ux-dx*a.uz);
       if(u < -margin-.001 || u > a.len+24+margin) continue;
@@ -3121,7 +3150,9 @@ const World = (() => {
   W.groundAt = function (x, z) {
     let h = terrainH(x, z), surf = 'ground';
     const r = W.roadAt(x, z, 14);
-    const access = W.accessAt(x,z);
+    const dirt=W.dirtAt(x,z);
+    if(dirt!==undefined && (!r || r.d>=r.e.hw-.02))return {h:dirt,surf:'dirt',road:r};
+    const access = W.accessAt(x,z,0,true);
     if (access !== undefined) return {h:access,surf:'road',road:r};
     for (const p of W.pads) if (Math.abs(x - p.x) < 40 && Math.abs(z - p.z) < 40 && padDist(p, x, z) < 0) return { h: Math.max(h, Bp(x, z) + 0.02), surf: 'pad', road: r };
     // перекрёсток — по его настоящему контуру (с закруглёнными бордюрами), круг — только пока контур не построен:
@@ -3663,7 +3694,10 @@ const Places = (() => {
     const FENCE_WOOD = ['#ffffff', '#C9B49A', '#9FB7A0', '#A9BCCB', '#83A06E', '#C7A57A'], FENCE_PROF = ['#4F7A5A', '#7A4B3A', '#4E6A8A', '#8A8F8F', '#6B5A4A'];
     function izbaLot(b, lot, v) {
       const T = F(lot.x, lot.z, lot.ry), y = lot.y, ry = lot.ry;
-      const w = 6.4 + R() * 1.8, d = 7 + R() * 2.2, PW = Math.min(lot.pw - 0.6, 24), front = -d / 2 - 3.2, back = front + 34 + R() * 5;
+      const w = 6.4 + R() * 1.8, d = 7 + R() * 2.2, PW = Math.min(lot.pw - 0.6, 24), front = -d / 2 - 3.2;
+      // У поворота просёлка сдвигаем заднюю ограду вместе с грядками.
+      let back = front + 34 + R() * 5;
+      while(back>17 && [-.5,-.25,0,.25,.5].some(k=>Wd.dirtAt(...T(k*PW,back),1.2)!==undefined)) back-=1;
       const hx = (R() - 0.5) * Math.max(0, PW - w - 6) * 0.6;
       const hv = R();
       if (hv < 0.17 && PW > w + 12) cottage(b, T, hx - 1.2, 0.4, y, ry, w + 2.2, d + 0.8); else izba(b, T, hx, 0, y, ry, w, d, hv);
@@ -3888,7 +3922,6 @@ const Places = (() => {
     }
     function buildFarm(f) {
       const b = newB(), hw = f.e.hw, y = f.h, T = F(f.ox, f.oz, f.ry), ry = f.ry, Z = hw;
-      track(b.gravel, T, 0, Z + 0.3, Z + 33, 4.6, 8, col('#CBB89C'));
       patch(b.conc, T, y + 0.09, -36, Z + 32, 36, Z + 62, 12);
       cowshed(b, T, -8, Z + 77, y, ry, 58, 12); cowshed(b, T, -8, Z + 100, y, ry, 58, 12);
       silo(b, T(34, Z + 72), y, 3.1, 15); silo(b, T(41.5, Z + 72), y, 3.1, 15);
@@ -5201,6 +5234,107 @@ const WorldGen = (() => {
       wall(o0, o1, A.y - 1.1, A.y - 0.32, true, ch.gravel, RC.gravel);
     }
   }
+  // Колеи и физическая поверхность используют одну осевую линию.
+  function dirtRibbon(rows,name){
+    rows[0].first=true;rows[rows.length-1].last=true;
+    World.registerTrack(rows,name);
+    const colors=['#D2C2A4','#AC9476','#CCB797','#AC9476','#D2C2A4'].map(col);
+    let prev,dist=0;
+    rows.forEach((p,i)=>{
+      const a=rows[Math.max(0,i-1)],b=rows[Math.min(i+1,rows.length-1)];
+      const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+      const drift=.13*Math.sin(i*.42),edge=.16*Math.sin(i*1.63);
+      const row=[-p.w+edge,-1.33+drift,-.62+drift,.62+drift,1.33+drift,p.w+edge].map(d=>[p.x-dz*d/len,p.h,p.z+dx*d/len]);
+      if(prev){
+        const g=chunkAt(p.x,p.z).gravel;
+        const next=dist+Math.hypot(p.x-a.x,p.z-a.z)/3;
+        const uv=[0,.28,.38,.55,.65,1];
+        for(let j=0;j<5;j++){
+          const u=uv[j],v=uv[j+1];
+          g.quad(prev[j],prev[j+1],row[j+1],row[j],colors[j],[u,dist,v,dist,v,next,u,next]);
+        }
+        dist=next;
+        for(const j of [0,5]){
+          const drop=q=>[q[0],q[1]-.65,q[2]];
+          const A=j?prev[j]:row[j],B=j?row[j]:prev[j];
+          g.quad(A,B,drop(B),drop(A),colors[1],[0,0,1,0,1,1,0,1]);
+        }
+      }
+      prev=row;
+    });
+  }
+  function dirtJunction(e,s,side,mouth){
+    (e.entries||=[]).push({s,side,mouth});
+  }
+  function buildTracks(){
+    const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
+    // Обобщённый северный проезд по направлениям OSM 1443628801 и 1548944691.
+    const s=e.len-35,f=W.edgeFrame(e,s),rows=[];
+    const x=f.x-f.rx*e.hw,z=f.z-f.rz*e.hw;
+    const endX=p.x-5*p.ux-43*p.vx,endZ=p.z-5*p.uz-43*p.vz;
+    for(let i=0;i<=40;i++){
+      const t=i/40,a=1-t;
+      const cubic=(v,n,w,d)=>a*a*a*v+3*a*a*t*(v-22*n)+3*a*t*t*(w-23*d)+t*t*t*w;
+      rows.push({x:cubic(x,f.rx,endX,p.ux),z:cubic(z,f.rz,endZ,p.uz),
+        h:lerp(f.y,p.service.height(-43),smooth(0,1,t))+.045*Math.sin(Math.PI*t),w:3.7+2.8*(1-smooth(0,.2,t))+1.3*smooth(.8,1,t)});
+    }
+    dirtJunction(e,s,-1,6.5);
+    dirtRibbon(rows,'Боровлёво-2');
+    for(const farm of Places.sites) if(farm.kind==='farm'){
+      const drive=[],{e,s,sg,h}=farm;
+      for(let i=0;i<=16;i++){
+        const {x,z}=Places.at(e,s,sg,e.hw+i*2);
+        const ground=W.terrainH(x,z)+.1;
+        drive.push({x,z,w:i===0?5:2.9,h:lerp(farm.oy,lerp(h+.09,ground,smooth(0,3,16-i)),smooth(0,3,i))});
+      }
+      dirtJunction(e,s,sg,5);
+      dirtRibbon(drive,'Ферма');
+    }
+    // Сельские объезды повторяют изгибы основной дороги за участками домов.
+    for(const village of Places.villages){
+      const {e,s0,L}=village;
+      candidates: for(const [gap,depth] of [[43,60],[33,60],[60,60],[27,60],[27,69],[33,76],[43,86],[26,54]]){
+        const start=s0-gap,finish=s0+L+gap;
+        if(start<e.trimA+10 || finish>e.len-e.trimB-10)continue;
+        for(const side of [-1,1]){
+          const path=[];
+          const add=(s,d)=>{
+            const q=W.edgeFrame(e,s),x=q.x+side*q.rx*(e.hw+d),z=q.z+side*q.rz*(e.hw+d);
+            path.push({x,z,h:lerp(q.y,W.terrainH(x,z)+.095,smooth(0,8,d)),w:3.5+3*(1-smooth(0,9,d))});
+          };
+          for(let d=0;d<depth-22;d+=2)add(start,d);
+          const arc=(base,k,dir)=>{
+            const t=k*Math.PI/32;
+            add(base+dir*22*(1-Math.cos(t)),depth-22+22*Math.sin(t));
+          };
+          for(let i=0;i<=16;i++)arc(start,i,1);
+          const n=Math.ceil((finish-start-44)/3);
+          for(let i=1;i<n;i++)add(lerp(start+22,finish-22,i/n),depth+2*Math.sin(i/n*Math.PI*4));
+          for(let i=16;i>=0;i--)arc(finish,i,-1);
+          for(let d=depth-24;d>=0;d-=2)add(finish,d);
+          // Сглаживаем изломы при смещении трассы к внешнему краю деревни.
+          for(let pass=0;pass<(depth===54?20:6);pass++){
+            const copy=path.map(q=>({...q}));
+            for(let i=8;i<path.length-8;i++){
+              const q=path[i];
+              for(const k of ['x','z'])q[k]=.25*(copy[i-1][k]+2*copy[i][k]+copy[i+1][k]);
+              q.h=W.terrainH(q.x,q.z)+.095;
+            }
+          }
+          if(path.some((q,i)=>{
+            const prev=path[i-1],r=W.roadAt(q.x,q.z,18);
+            return (prev&&Math.hypot(q.x-prev.x,q.z-prev.z)<.65)||
+              Places.sites.some(site=>site.kind!=='village'&&Math.hypot(q.x-site.x,q.z-site.z)<site.r+5)||
+              W.isWater(q.x,q.z,-.5)||W.collideCircle(q.x,q.z,4.5)||
+              (r&&r.e!==e&&r.d<r.e.hw+8)||W.accessAt(q.x,q.z,5)!==undefined||
+              (prev&&Math.abs(q.h-prev.h)>.19*Math.hypot(q.x-prev.x,q.z-prev.z));
+          }))continue;
+          for(const s of [start,finish])dirtJunction(e,s,side,6.5);
+          dirtRibbon(path,village.name);break candidates;
+        }
+      }
+    }
+  }
   function buildLinearRoads() {
     const W = World;
     for (const e of W.edges) {
@@ -5403,9 +5537,12 @@ const WorldGen = (() => {
           surfaceQuad(ch.asph,...corners.map(A3),RC.W,8);
           Places.paved.push(corners.map(q=>[q.x,q.z]));
         }
-        for(const [x0,z0,x1,z1] of [[l,t,l,b],[r,t,r,b],[L,b,l,b],[r,b,R,b],[L,b,L,B],[R,b,R,B]]){
+        const end=pd.service.cross?[L,B,R,B]:[R,b,R,B];
+        const outer=pd.service.cross?[[L,b,L,-38],[L,-48,L,B]]:[[L,b,L,B]];
+        for(const [x0,z0,x1,z1] of [[l,t,l,b],[r,t,r,b],[L,b,l,b],[r,b,R,b],...outer,end]){
           const a=point(x0,z0),d=point(x1,z1);
-          const n={x:x0===x1?pd.ux*Math.sign(x0-8):pd.vx,z:x0===x1?pd.uz*Math.sign(x0-8):pd.vz};
+          const sign=z0===B?-1:1;
+          const n={x:x0===x1?pd.ux*Math.sign(x0-8):pd.vx*sign,z:x0===x1?pd.uz*Math.sign(x0-8):pd.vz*sign};
           verge(ch,a,d,n,n,false,0,Math.hypot(x1-x0,z1-z0));
         }
       }else side(c10,c00);
@@ -5966,7 +6103,7 @@ const WorldGen = (() => {
         const rx = -p.tz, rz = p.tx;
         for (const sg of [1, -1]) {
           const x = p.x + rx * sg * (e.hw + 1.4), z = p.z + rz * sg * (e.hw + 1.4), ch = chunkAt(x, z), th = W.terrainH(x, z);
-          if (th < p.y - 1) continue;
+          if (th < p.y - 1 || W.dirtAt(x,z,1)!==undefined) continue;
           const id = koBegin(ch, x, p.y, z);
           ch.koProp.box(x, p.y - 0.3, z, 0.14, 1.25, 0.14, col('#F4F4F0'));
           ch.koProp.box(x, p.y + 0.6, z, 0.16, 0.18, 0.16, col('#1d1d1d'));
@@ -7219,33 +7356,45 @@ const WorldGen = (() => {
   }
 
   function buildServiceYard(b,p,placed){
-    const {rects,height,limit}=p.service, [left,right,back]=rects[1];
+    const {rects,height,limit,cross,local}=p.service, [left,right,back]=rects[1];
     const pos=(u,v)=>[p.x+p.ux*u+p.vx*v,p.z+p.uz*u+p.vz*v];
-    const mid=(left+right)/2, y=height(back), ry=p.ang*-1+Math.PI;
-    // Корпус к югу от основного двора, OSM 676717797.
-    const [x,z]=pos(mid,back-5);
+    const mid=(left+right)/2, y=height(back), ry=cross?Math.atan2(p.ux,p.uz):Math.PI-p.ang;
+    const depth=cross?16:10, width=cross?26:32;
+    const [x,z]=pos(...local(0,-depth/2));
     const docks=World.depotLayout(p).serviceDocks;
-    warehouse(b,x,y,z,ry,32,10,8,{wall:'#A9BBBF',accent:'#23666D',
-      layout:{officeEdge:15.6,docks}});
+    warehouse(b,x,y,z,ry,width,depth,cross?11:8,{
+      wall:cross?'#E0DDD1':'#A9BBBF',accent:cross?'#AC3B24':'#23666D',
+      layout:{officeEdge:width/2-.4,docks}});
+    if(cross){
+      const [fx,fz]=pos(...local(0,.32));
+      const uv=Tex.signs.make('boro1v',384,72,(g,w,h)=>{
+        g.fillStyle='#882E21';g.fillRect(0,0,w,h);
+        g.fillStyle='#FFF';g.textAlign='center';g.font='bold 36px Arial';
+        g.fillText('БОРОВЛЁВО-2   1В',w/2,49);
+      });
+      signQuad({sign:b.sign,prop:b.prop},fx,y+6.35,fz,-p.ux,-p.uz,12,2.25,uv);
+    }
     const ch=chunkAt(x,z);
     for(const dock of docks) for(const side of [-1,1]){
-      const line=dock.u+1.7*side;
-      const point=(u,v)=>{const [cx,cz]=pos(u,back+v);return [cx,y+.018,cz];};
+      const line=dock.v+1.7*side;
+      const point=(u,v)=>{const [cx,cz]=pos(...local(u,v));return [cx,y+.018,cz];};
       surfaceQuad(ch.mark,point(line-.08,3.8),point(line+.08,3.8),
         point(line+.08,18),point(line-.08,18),RC.white,1);
     }
     // Сборная бетонная ограда за краем маневровой площадки.
     for(const side of [-1,1]){
-      const u=mid+side*19.8;
-      for(let i=0;i<10;i++){
-        const [fx,fz]=pos(u,back+1.5+i*3);
+      const offset=side*(cross?14.5:19.8);
+      const at=d=>pos(...local(offset,d));
+      const count=cross?(side>0?5:11):10;
+      for(let i=0;i<count;i++){
+        const [fx,fz]=at(1.5+i*3);
         b.prop.box(fx,y-.45,fz,.18,2.35,2.98,col(i%2?'#B3B4AE':'#BEC0BA'),ry);
         b.prop.box(fx,y+1.88,fz,.26,.12,3,col('#898E8D'),ry);
-        const [px,pz]=pos(u,back+i*3);
+        const [px,pz]=at(i*3);
         b.prop.box(px,y-.45,pz,.34,2.54,.26,col('#919897'),ry);
       }
-      const [cx,cz]=pos(u,back+15);
-      World.addBox(cx,cz,.34,30,ry,'bld');
+      const [cx,cz]=at(count*1.5);
+      World.addBox(cx,cz,.34,count*3,ry,'bld');
     }
     placed.push({x,z,r:18});
     for(const [l,r,bottom,top] of rects){
@@ -7261,9 +7410,9 @@ const WorldGen = (() => {
     uv.shape='round';
     b.prop.cyl(sx-p.vx*.13,y-.5,sz-p.vz*.13,.05,.05,2.8,8,col('#92999D'));
     signQuad({sign:b.sign,prop:b.prop},sx,y+1.85,sz,p.vx,p.vz,1.1,1.1,uv);
-    for(const u of [left-1,right+1]){
-      const [lx,lz]=pos(u,back+21);
-      streetLight(lx,y,lz,p.ux*Math.sign(mid-u),p.uz*Math.sign(mid-u),chunkAt(lx,lz));
+    for(const side of [-1,1]){
+      const [lx,lz]=pos(...local(side*(cross?13.8:19),cross?12:21));
+      streetLight(lx,y,lz,-side*(cross?p.vx:p.ux),-side*(cross?p.vz:p.uz),chunkAt(lx,lz));
     }
   }
 
@@ -7290,7 +7439,7 @@ const WorldGen = (() => {
     const sp = P(pd.d / 2 + 0.7, 0);
     const bsign = { sign: b.sign, prop: b.prop };
     signQuad(bsign, sp[0], y + 6.2, sp[1], -pd.ux, -pd.uz, 12, 2.6, uv);
-    const stackU=pd.service ? 26 : pd.d/2-5;
+    const stackU=pd.service?.cross ? 40 : pd.service ? 26 : pd.d/2-5;
     // контейнеры и поддоны
     const ccols = ['#D7263D', '#2B7CFF', '#13B8A6', '#FFC53D', '#7B5CFF'].map(col);
     for (let k = 0; k < 4; k++) {
@@ -7687,6 +7836,7 @@ const WorldGen = (() => {
     buildTerrain(); buildWater();
     await tick(0.50, 'Наносим разметку');
     buildRoads();
+    buildTracks();
     await tick(0.58, 'Строим города');
     for (let i = 0; i < CITIES.length; i++) { buildCity(CITIES[i]); if (i % 4 === 3) await tick(0.58 + 0.17 * i / CITIES.length, 'Строим города'); }
     buildLinearRoads();
@@ -8780,7 +8930,7 @@ const Vehicle = (() => {
       this.vy = 0; this.r = 0; this.gearN = 0; this.shiftT = 0; this.shiftTo = 0; this.shiftEvent = 0; this.slope = 0;
       this.ax = 0; this.ay = 0; this.pv = 0; this.rv = 0; this.vib = 0; this.troll = 0; this.rpm = IDLE;
       this.blink = 0; this.blinkT = 0; this.blinkOn = false; this.blinkH = 0; this.blinkEvent = 0; this.wipers = false; this.wipeT = 0;
-      this.yv = 0; this.bodyY = 0; this.bv = 0; this.lift = 0; this.liftDir = 1; this.rolled = null; this.lastHf = null; this.lastHr = null; this.lastFx = 0; this.lastFz = 0;
+      this.yv = 0; this.bodyY = 0; this.roadBounce = this.roadPitch = 0; this.bv = 0; this.lift = 0; this.liftDir = 1; this.rolled = null; this.lastHf = null; this.lastHr = null; this.lastFx = 0; this.lastFz = 0;
       // главная передача: на 12-й передаче при 1550 об/мин — максимальная скорость
       this.fd = (1550 / 60 * Math.PI * 2 * this.m.R) / this.spec.vmax;
     }
@@ -8806,7 +8956,7 @@ const Vehicle = (() => {
     }
     placeAt(x, z, h) {
       this.x = x; this.z = z; this.h = h; this.v = 0; this.steer = 0; this.vy = 0; this.r = 0; this.gearN = 0; this.shiftT = 0;
-      this.rolled = null; this.lift = 0; this.yv = 0; this.bodyY = 0; this.bv = 0; this.lastHf = null; this.lastHr = null; this.ay = 0; this.ax = 0;
+      this.rolled = null; this.lift = 0; this.yv = 0; this.bodyY = 0; this.roadBounce = this.roadPitch = 0; this.bv = 0; this.lastHf = null; this.lastHr = null; this.ay = 0; this.ax = 0;
       this.y = World.groundAt(x, z).h;
       if (this.trailer) { const k = this.kingpin, f = this.forward; this.th = h; this.tx = k.x - f.x * this.trailer.L; this.tz = k.z - f.z * this.trailer.L; }
       this._vK = null; this.trw = 0; this.fK = null; this.ayTrl = 0;
@@ -8838,6 +8988,13 @@ const Vehicle = (() => {
       if (this.wipers || (this.wipeT % 1.25) > 0.03) this.wipeT += dt; else this.wipeT = 0;
       const g = World.groundAt(this.x + f0.x * m.wb * 0.5, this.z + f0.z * m.wb * 0.5);
       this.surface = g.surf; this.offroad = g.surf === 'ground';
+      // Профиль закреплён на местности, частота толчков зависит от скорости.
+      const intensity=g.surf==='dirt'?1:g.surf==='ground' ? .84 : g.surf==='shoulder' ? .48 : 0;
+      const ride=intensity*smooth(0,9,Math.abs(this.v));
+      const wave=(x,z)=>Math.sin(x*1.7+z*.83)*.56+Math.sin(z*3.8-x*2.1)*.3+Math.sin(x*5.1+z*4.4)*.14;
+      const front=wave(this.x+f0.x*m.wb,this.z+f0.z*m.wb),rear=wave(this.x,this.z);
+      this.roadBounce=lerp(this.roadBounce||0,ride*(front+rear)*.058,1-Math.exp(-22*dt));
+      this.roadPitch=lerp(this.roadPitch||0,ride*(front-rear)*.017,1-Math.exp(-15*dt));
       const hf = World.groundAt(this.x + f0.x * m.wb, this.z + f0.z * m.wb).h, hr = World.groundAt(this.x, this.z).h;
       this.slope = clamp((hf - hr) / m.wb, -0.25, 0.25);
       const noFuel = this.fuel <= 0, thr = noFuel ? 0 : inp.throttle, brk = inp.brake;
@@ -8935,7 +9092,7 @@ const Vehicle = (() => {
       const sp = this.spec, m = this.m, R = m.R, wb = m.wb;
       const load = this.trailer ? 6800 + this.mass * 1000 : 0, mass = 7600 + load, mEff = mass * 0.6;
       // поломки: мотор теряет мощность и троит, тормоза слабеют, машину уводит в сторону
-      const dmg = this.damage || 0, wet = 1 - 0.26 * (this.wet || 0), mu = (this.offroad ? 0.62 : 0.95) * wet;
+      const dmg = this.damage || 0, wet = 1 - 0.26 * (this.wet || 0), mu = (this.offroad ? 0.62 : this.surface==='dirt' ? .74 : 0.95) * wet;
       const dmgF = (1 - 0.42 * smooth(35, 100, dmg)) * (this.misfire > 0 ? 0.3 : 1);
       const Tpk = (1300 + 900 * sp.power) * dmgF;
       let v = this.v, Fd = 0, aBrake = 0;
@@ -8994,7 +9151,7 @@ const Vehicle = (() => {
       }
       const aSvc = aBrake;   // рабочие тормоза есть и на прицепе, ручник — только у тягача
       if (inp.handbrake) { aBrake = Math.max(aBrake, 4.2); this.braking = true; }
-      const crr = this.offroad ? 0.05 : 0.008, cda = this.trailer ? 9.5 : 6.5;
+      const crr = this.offroad ? 0.05 : this.surface==='dirt' ? .029 : 0.008, cda = this.trailer ? 9.5 : 6.5;
       const a = Fd / mEff - Math.sign(v) * (crr * 9.81 + 0.6 * cda * v * v / mEff) - 9.81 * this.slope;
       v += a * dt;
       if (aBrake > 0) { const dv = aBrake * dt; v = Math.abs(v) <= dv ? 0 : v - Math.sign(v) * dv; }
@@ -9132,9 +9289,9 @@ const Vehicle = (() => {
         // кабина на своей подвеске: толчки от бордюров затухают
         this.bv += (-this.bodyY * 110 - this.bv * 9) * sdt; this.bodyY += this.bv * sdt;
         this.bodyY = clamp(this.bodyY, -0.12, 0.16);
-        m.body.position.y = this.bodyY + Math.sin(this.vib) * 0.0025 + Math.sin(this.spin * 0.37) * bump + Math.sin(this.spin * 1.13 + 1.7) * bump * 0.6;
+        m.body.position.y = this.bodyY + (this.roadBounce||0) + Math.sin(this.vib) * 0.0025 + Math.sin(this.spin * 0.37) * bump + Math.sin(this.spin * 1.13 + 1.7) * bump * 0.6;
       }
-      m.body.rotation.set(this.bodyPitch, 0, this.bodyRoll);
+      m.body.rotation.set(this.bodyPitch+(this.roadPitch||0), 0, this.bodyRoll);
       this.spin += this.v * (dt || 0) / m.R;
       for (const w of m.wheels) { w.spin.rotation.x = -this.spin; if (w.front) w.pivot.rotation.y = this.steer; }
       if (m.updateCockpit) m.updateCockpit(this, dt);
@@ -10153,6 +10310,10 @@ const Grass = (() => {
     for (const p of World.pads) {
       g.save(); g.translate(p.x, p.z); g.rotate(Math.atan2(p.uz, p.ux)); g.fillRect(-p.d / 2 - 3, -p.w / 2 - 3, p.d + 6, p.w + 6); g.restore();
     }
+    for(const {rows} of World.tracks){
+      g.lineWidth=2*rows[4].w+4;
+      g.beginPath();for(const q of rows)g.lineTo(q.x,q.z);g.stroke();
+    }
     for (const poly of Places.paved) { g.beginPath(); poly.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill(); }
     for (const b of World.colHash.map.values()) for (const o of b) {
       if (o.tag !== 'bld' || o._m) continue; o._m = 1;
@@ -10751,11 +10912,13 @@ const Sfx = (() => {
     cabin.frequency.setTargetAtTime(inCab ? 1500 : 16000, t, 0.15);
     windGain.gain.setTargetAtTime(on ? Math.pow(sp / 100, 2) * (inCab ? 0.22 : 0.12) : 0, t, 0.2); wind.frequency.setTargetAtTime(500 + sp * 9, t, 0.3);
     tireGain.gain.setTargetAtTime(on ? Math.min(0.34, sp / 230) * (st.offroad ? 0.7 : 1) : 0, t, 0.15); tire.frequency.setTargetAtTime(260 + sp * 3, t, 0.2);
-    const rough = on ? (st.surface === 'ground' ? 1 : st.surface === 'shoulder' ? 0.6 : 0) : 0;
+    const dirt=st.surface==='dirt';
+    const rough=on?smooth(0,6,sp)*(dirt?1.15:st.surface==='ground' ? .9 : st.surface==='shoulder' ? .6 : 0):0;
     gravelGain.gain.setTargetAtTime(rough * Math.min(0.75, 0.14 + sp / 65), t, 0.12); A._gf.frequency.setTargetAtTime(150 + sp * 2.2, t, 0.2);
     // хруст: короткие зёрна шума в случайные моменты (частота растёт со скоростью)
     if (rough && sp > 3 && A.enabled && !A.muted) {
-      let n = sp * (st.surface === 'shoulder' ? 1.1 : 0.7) * dt;
+      let n = Math.min(38,sp*(dirt?1.25:st.surface==='shoulder'?1.1:.7))*Math.min(dt,.08);
+      if(dirt && Math.random()<Math.min(7,sp*.19)*dt) grain(95+Math.random()*70,.14,.32*Math.min(1,sp/25));
       while (n > 0) { if (Math.random() < Math.min(1, n)) grain(350 + Math.random() * 1500, 0.025 + Math.random() * 0.06, (0.05 + Math.random() * 0.08) * Math.min(1, sp / 25)); n -= 1; }
       if (st.surface === 'ground' && Math.random() < sp * 0.012 * dt * 10) tone(60 + Math.random() * 40, 0.11, 'sine', 0.11 * Math.min(1, sp / 22));
     }
@@ -11865,6 +12028,10 @@ const MapView = (() => {
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     bucketsIn(layers.water, x0, z0, x1, z1, p => { g.fillStyle = STYLE.water; g.fill(p); });
     if(sz>=.4){
+      g.strokeStyle='#B2946C';g.lineWidth=5;
+      for(const {rows} of World.tracks){
+        g.beginPath();for(const q of rows)g.lineTo(q.x,q.z);g.stroke();
+      }
       for(const pad of World.pads){
         if(pad.x<x0-60||pad.x>x1+60||pad.z<z0-60||pad.z>z1+60) continue;
         g.save();g.translate(pad.x,pad.z);g.rotate(Math.atan2(pad.uz,pad.ux));
@@ -13957,6 +14124,10 @@ const Main = (() => {
       const ahead = truck.trailer ? 7 : 4; camLook.set(tx - Math.sin(truck.h) * ahead, truck.y + (truck.trailer ? 3.2 : 2.2), tz - Math.cos(truck.h) * ahead);
       camera.lookAt(camLook);
       fov += Math.min(8, truck.speedKmh / 14);
+    }
+    if(camMode==='cockpit'){
+      camera.position.y+=(truck.roadBounce||0)*.7;
+      camera.rotateX((truck.roadPitch||0)*.5);
     }
     if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 2.5); }
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 4)); camera.updateProjectionMatrix(); }
