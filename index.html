@@ -6704,8 +6704,11 @@ const WorldGen = (() => {
     const reflector=new THREE.MeshBasicMaterial({color:0xff311d,side:THREE.DoubleSide});
     function find(e,dir,tow){
       const radius=tow?4.3:2.6,offset=e.hw+(tow?2.95:2.56);
-      for(let s=e.trimA+100;s<e.len-e.trimB-100;s+=8){
+      for(let step=100;step<e.len-e.trimA-e.trimB-100;step+=8){
+        const s=dir>0?e.trimA+step:e.len-e.trimB-step;
+        if(e.works&&Math.abs(s-e.works)<215)continue;
         const q=W.edgeFrame(e,s),tx=q.tx*dir,tz=q.tz*dir;
+        if(sites.some(a=>Math.hypot(q.x-a.x,q.z-a.z)<185))continue;
         const x=q.x-tz*offset,z=q.z+tx*offset,h=Math.atan2(-tx,-tz);
         if(W.inCity(x,z)||W.collideCircle(x,z,radius)||W.accessAt(x,z,radius)!==undefined||
            W.isWater(x,z,-.5)||Math.abs(W.terrainH(x,z)-q.y)>.62)continue;
@@ -6725,20 +6728,30 @@ const WorldGen = (() => {
     }
     const routes=['М-10','М-7','М-8','М-5','М-1','А-108','Р-132','М-3','М-2','Р-136'];
     for(const [i,label] of routes.entries()){
-      const tow=i===0,dir=i%2?-1:1;
-      const edges=W.edges.filter(e=>e.label===label&&!e.ring&&!e.works&&e.len>270).sort((a,b)=>b.len-a.len);
-      let site;
-      for(const e of edges)if((site=find(e,dir,tow)))break;
-      if(!site)continue;
-      const {x,y,z,h,tx,tz,b,bx,bz,by}=site;
-      const type=tow?'tow':i%3===0?'lada':'sedan';
+      const edges=W.edges.filter(e=>e.label===label&&!e.ring&&e.len>270).sort((a,b)=>b.len-a.len);
+      for(let variant=0;variant<4;variant++){
+        const tow=variant===0,dir=(i+variant)%2?-1:1;
+        for(let j=0;j<edges.length;j++){
+          const site=find(edges[(variant+j)%edges.length],dir,tow);
+          if(!site)continue;
+          prepare(site,tow?'tow':variant===2?'lada':'sedan');
+          break;
+        }
+      }
+    }
+    function prepare(site,type){
+      const {x,y,z,h,tx,tz,b,bx,bz,by,dir,tow,e}=site;
+      site.id=[e.a,e.b,Math.round(site.s),dir,type].join('/');
+      site.type=type;
       sites.push(site);
-      W.parked.push({x,y,z,h,type});
-      W.addBox(x,z,tow?2.52:1.8,tow?7.6:4.5,h,'breakdown');
-      if(tow)W.parked.push({x:x-tx,y:y+1.22,z:z-tz,h,type:'lada'});
+      W.parked.push({x,y,z,h,type,site});
+      site.collider=W.addBox(x,z,tow?2.52:1.8,tow?7.6:4.5,h,'breakdown');
+      site.collider.dead=true;
+      if(tow)W.parked.push({x:x-tx,y:y+1.22,z:z-tz,h,type:'lada',site});
       // Складной треугольник на своей подставке повторяет направление дороги.
-      const g=chunkAt(bx,bz).prop,angle=Math.atan2(-b.tx*dir,-b.tz*dir);
+      const g=new Geo(),angle=Math.atan2(-b.tx*dir,-b.tz*dir);
       g.box(bx,by,bz,.64,.058,.28,dark,angle);
+      site.stand=new THREE.Mesh(g.build(),M.prop);scene.add(site.stand);
       const vertex=(d,v)=>[bx-b.tz*dir*d,by+v,bz+b.tx*dir*d];
       const ring=(w,lo,top)=>[vertex(-w,lo),vertex(w,lo),vertex(0,top)];
       const triangle=new Geo(),outside=ring(.34,.06,.67),inside=ring(.203,.137,.511);
@@ -6763,12 +6776,40 @@ const WorldGen = (() => {
       site.lights=new THREE.Mesh(flash.build(),lamps);
       site.lights.visible=false;scene.add(site.lights);
     }
+    // Сохраняем только идентификаторы. При повторной загрузке не бросаем жребий заново.
+    G.selectBreakdowns=(state,player,newTrip=false)=>{
+      const saved=Array.isArray(state.roadEvents)?state.roadEvents:null;
+      const chosen=new Set();
+      const legs=newTrip?W.route(CITY[state.job.from].depot.x,CITY[state.job.from].depot.z,CITY[state.job.to].node)?.legs: null;
+      const along=a=>legs?.some(l=>l.e===a.e&&a.s>=Math.min(l.from,l.to)&&a.s<=Math.max(l.from,l.to));
+      const nearby=a=>player&&Math.hypot(player.x-a.x,player.z-a.z)<510;
+      for(const label of routes){
+        const options=sites.filter(a=>a.e.label===label);
+        const previous=options.find(a=>saved?.includes(a.id));
+        if(saved&&!newTrip){
+          if(previous)chosen.add(previous.id);
+          continue;
+        }
+        if(previous&&nearby(previous)){chosen.add(previous.id);continue;}
+        const available=options.filter(a=>a!==previous&&!nearby(a));
+        const onRoute=available.filter(along);
+        if(!available.length||(previous&&Math.random()<(onRoute.length ? .12 : .27)))continue;
+        const pool=onRoute.length&&Math.random()<.8?onRoute:available;
+        chosen.add(pick(pool).id);
+      }
+      state.roadEvents=[...chosen];
+      for(const a of sites){
+        a.active=chosen.has(a.id);a.collider.dead=!a.active;
+        if(!a.active)a.stand.visible=a.sign.visible=a.lights.visible=false;
+      }
+    };
     let clock=0;
     G.updateHazards=(dt,cam)=>{
       clock+=dt;
       for(const a of sites){
+        if(!a.active)continue;
         const pulse=(clock+a.s*.01)%(a.tow ? .76:.84);
-        a.sign.visible=Math.hypot(cam.x-a.bx,cam.z-a.bz)<165;
+        a.stand.visible=a.sign.visible=Math.hypot(cam.x-a.bx,cam.z-a.bz)<165;
         a.lights.visible=Math.hypot(cam.x-a.x,cam.z-a.z)<165&&
           (a.tow?(pulse<.13||pulse>.22&&pulse<.35):pulse<.42);
       }
@@ -10626,18 +10667,18 @@ const Traffic = (() => {
   T.addParked = function (list) {
     const CS = 200, cells = new Map();
     for (const p of list) {
-      const key = Math.floor(p.x / CS) + ',' + Math.floor(p.z / CS);
-      let c = cells.get(key); if (!c) { c = { x: 0, z: 0, n: 0, by: {} }; cells.set(key, c); }
+      const key = p.site?.id || Math.floor(p.x / CS) + ',' + Math.floor(p.z / CS);
+      let c = cells.get(key); if (!c) { c = { x: 0, z: 0, n: 0, by: {}, site:p.site }; cells.set(key, c); }
       c.x += p.x; c.z += p.z; c.n++; (c.by[p.type] = c.by[p.type] || []).push(p);
     }
     for (const c of cells.values()) {
-      const cell = { x: c.x / c.n, z: c.z / c.n, body: [], det: [], glass: [], near: null };
+      const cell = { site:c.site, x: c.x / c.n, z: c.z / c.n, body: [], det: [], glass: [], near: null };
       for (const [type, arr] of Object.entries(c.by)) {
         const t = TYPES[type]; if (!t) continue;
         const b = new THREE.InstancedMesh(t.body, T.bodyMat, arr.length), d = new THREE.InstancedMesh(t.parked||t.det, T.detMat, arr.length);
         const g = t.glass ? new THREE.InstancedMesh(t.glass, T.glassMat, arr.length) : null;
         const hl = new THREE.InstancedMesh(t.head, T.lampOffMat, arr.length), tl = new THREE.InstancedMesh(t.tail, T.lampOffMat, arr.length);
-        arr.forEach((p, i) => { _m.makeRotationY(p.h); _m.setPosition(p.x, p.y, p.z); b.setMatrixAt(i, _m); d.setMatrixAt(i, _m); hl.setMatrixAt(i, _m); tl.setMatrixAt(i, _m); if (g) g.setMatrixAt(i, _m); b.setColorAt(i, _c.set(pick(t.pal))); });
+        arr.forEach((p, i) => { _m.makeRotationY(p.h); _m.setPosition(p.x, p.y, p.z); b.setMatrixAt(i, _m); d.setMatrixAt(i, _m); hl.setMatrixAt(i, _m); tl.setMatrixAt(i, _m); if (g) g.setMatrixAt(i, _m); b.setColorAt(i, _c.set(p.site?t.pal[Math.floor(hash2(p.x,p.z,37)*t.pal.length)]:pick(t.pal))); });
         for (const m of [hl, tl]) { m.castShadow = false; m.computeBoundingSphere(); m.visible = false; m.matrixAutoUpdate = false; scene.add(m); cell.det.push(m); }
         if (g) { g.castShadow = false; g.computeBoundingSphere(); g.visible = false; g.matrixAutoUpdate = false; scene.add(g); cell.glass.push(g); }
         b.castShadow = d.castShadow = false; b.receiveShadow = true;
@@ -10650,7 +10691,7 @@ const Traffic = (() => {
   };
   T.updateParked = function (cx, cz, shadows) {
     for (const c of T.parkedCells) {
-      const dd = Math.hypot(c.x - cx, c.z - cz), vis = dd < 420, near = dd < 170;
+      const dd = Math.hypot(c.x - cx, c.z - cz), vis = dd < 420 && (!c.site||c.site.active), near = dd < 170;
       for (const m of c.body) { m.visible = vis; m.castShadow = shadows && near; }
       for (const m of c.det) { m.visible = vis && dd < 230; m.castShadow = false; }
       for (const m of c.glass) m.visible = vis && dd < 300;
@@ -12236,7 +12277,7 @@ const Game = (() => {
     S = G.defaultState(); S.settings = settings; S.careerStarted = true; G.isNew = false;
     G.lastCity = 'msk'; G.zone = null; G.offlineReport = null;
     refillBoard(true); refreshCandidates();
-    G.save(true); emit('reset');
+    emit('reset'); G.save(true);
   };
 
   // ---------------- грузовики ----------------
@@ -12411,6 +12452,7 @@ const Game = (() => {
     if (!G.jobFits(j, tr)) return emit('toast', { t: `Груз ${j.mass} т — нужен тягач мощнее`, k: 'bad' });
     if (S.lesson && !['done','skip'].includes(S.lesson)) S.lesson = 'trip';
     S.job = Object.assign({}, j, { expenses: 0, stage: 'pickup', damage: 0, accepted: S.time });
+    emit('roadTrip');
     removeJob(jobId);
     const here = (typeof Yard !== 'undefined') && Yard.city() === j.from;
     if (S.lesson !== 'trip') emit('toast', { t: `Заказ принят: ${CARGO[j.cargo].icon} ${CARGO[j.cargo].name}. ${here ? 'Ваш прицеп отмечен на стоянке — сдайте под него задним ходом' : 'Прицеп ждёт на стоянке склада в г. ' + CITY[j.from].name}`, k: 'good', i: '📦' });
@@ -14331,6 +14373,7 @@ const Main = (() => {
     await sdkP;
     await Game.load();
     S = Game.get();
+    WorldGen.selectBreakdowns(S,S.pos);
     UI.init();
     bindGameEvents();
     camMode = S.settings.camera || 'chase';
@@ -14389,10 +14432,14 @@ const Main = (() => {
     Game.on('truckChanged', () => { rebuildTruckKeepPos(); UI.toast('Вы пересели в ' + Game.activeTruck().name, 'good', '🚚'); });
     Game.on('repaint', c => truck.setColor(c));
     Game.on('sfx', n => Sfx.play(n));
+    Game.on('roadTrip',()=>{
+      WorldGen.selectBreakdowns(S,truck,true);
+      Traffic.updateParked(camera.position.x,camera.position.z,Q.shadows);
+    });
     Game.on('jobChanged', () => { routeAcc = 99; Yard.sync(); });
     Game.on('delivered', r => { UI.delivery(r, true); UI._afterModal = () => M.maybeInterstitial(); });
     Game.on('teleport', d => { const p = d.pad, z = p.zones[0]; truck.placeAt(z.x, z.z, Math.atan2(p.ux, p.uz)); camYaw = truck.h; Traffic.clear(); routeAcc = 99; });
-    Game.on('reset', () => { S = Game.get(); S.pos = null; truck.detachTrailer(scene); spawnTruck(); Traffic.clear();
+    Game.on('reset', () => { S = Game.get(); WorldGen.selectBreakdowns(S,null); S.pos = null; truck.detachTrailer(scene); spawnTruck(); Traffic.clear();
       route = navInfo = null; stuckT = 0; cruise.on = lane.on = false; routeAcc = 99; Yard.reset(); UI.updateStatic(); });
   }
 
