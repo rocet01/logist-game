@@ -1,0 +1,32 @@
+()=>{const truck=Main.debug().truck;
+ if(!truck.trailer)truck.attachTrailer('products','СеверТранс',Main.debug().scene,9);
+ const cafes=Places.sites.filter(a=>a.kind==='cafe');
+ let road=0,spot=0,blocked=[],gasBlocked=[],onPad=0;
+ for(const [i,c] of cafes.entries()){
+   const r=Places.rest[i];
+   if(Game.restSpot({x:c.ox,z:c.oz})===r)road++;
+   if(Game.restSpot(r)===r)spot++;
+   const path=u=>{let k=Math.min(1,Math.max(0,(Math.abs(u)-5)/32)),v=-(c.e.hw+8.05-2)*k*k*(3-2*k);return [r.x+u*r.cs+v*r.sn,r.z-u*r.sn+v*r.cs]};
+   for(let u=-36;u<=36;u+=.5){
+     const [x,z]=path(u),[a,b]=path(u+.1);
+     truck.placeAt(x,z,Math.atan2(x-a,z-b));
+     const hit=truck.circles().find(q=>World.collideCircle(q.x,q.z,q.r));
+     if(hit){const o=World.collideCircle(hit.x,hit.z,hit.r).o;blocked.push([i,u,hit.part,o.tag,Math.round((o.x-r.x)*r.cs-(o.z-r.z)*r.sn),Math.round((o.x-r.x)*r.sn+(o.z-r.z)*r.cs)]);break}
+   }
+ }
+ for(const pd of World.pads.filter(p=>p.roadside)){
+   const fuel=pd.zones[0];if(Game.restSpot(fuel)?.kind==='gas')onPad++;
+   for(let u=-10;u<=4;u+=.5){
+     truck.placeAt(fuel.x+u*pd.ux,fuel.z+u*pd.uz,Math.atan2(-pd.ux,-pd.uz));
+     if(truck.circles().some(c=>World.collideCircle(c.x,c.z,c.r))){gasBlocked.push(pd.id);break}
+   }
+ }
+ // Проверяем покрытие и свободную ось четырёх улиц, включая общие узлы.
+ const streets=[125458690,300655556,680561985,680561984].map(osm=>
+   World.tracks.find(t=>t.osm===osm).rows);
+ const clear=streets.every(rows=>rows.every(q=>
+   !World.collideCircle(q.x,q.z,1.6)&&World.groundAt(q.x,q.z).surf==='road'));
+ const joined=streets.slice(2).every(rows=>[rows[0],rows.at(-1)].every(q=>
+   streets.slice(0,2).some(line=>line.some(p=>Math.hypot(p.x-q.x,p.z-q.z)<.01))));
+ return {clear,joined,road,spot,total:cafes.length,blocked,gasBlocked,onPad,gas:World.pads.filter(p=>p.roadside).length,atlas:[Tex.signs.y+Tex.signs.rowH,Tex.signs.h]}
+}

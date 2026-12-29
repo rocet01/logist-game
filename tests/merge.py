@@ -78,4 +78,10 @@ with sync_playwright() as pw:
     assert "loaf" in flow["klin"]
     assert "tipper" in flow["industrial"]
     assert "tipper" not in flow["night"]
+    stops = page.evaluate(Path(__file__).with_name("roadside.js").read_text())
+    print(stops)
+    assert stops["clear"] and stops["joined"]
+    assert stops["road"] == 0 and stops["spot"] == stops["total"] > 0
+    assert stops["onPad"] == stops["gas"] > 0
+    assert not stops["blocked"] and not stops["gasBlocked"]
     browser.close()
