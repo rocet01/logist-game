@@ -1354,6 +1354,19 @@ const CITY = Object.fromEntries(CITIES.map(c => [c.id, c]));
 // © OpenStreetMap contributors, ODbL. Координаты привязаны к узлам
 // place городов. Расстояния 1:60, здания увеличены для вида из кабины.
 const GEO_CENTERS={tvr:[56.858675,35.9208284],kln:[56.3353282,36.7346463]};
+// Центр площадки по контуру OSM. Поправка в Клину оставляет место
+// между въездом, бюстом и перекрёстком для поворота автопоезда.
+const PAD_SITES={
+  kln:{depot:{osm:'way/1220221518',lat:56.3327654,lon:36.67728935,
+    address:'Волоколамское ш., 4А',offset:[-16,-10]}},
+  tvr:{depot:{osm:'way/1291226646',lat:56.79897255,lon:35.94235935,address:'Боровлёво-2, 1Г'},
+       gas:{osm:'way/366146021',lat:56.8988116,lon:35.9071589,address:'Хрустальная, 59'}}
+};
+function localGeo(city,site){
+  const [lat,lon]=GEO_CENTERS[city],m=111320*Math.cos(lat*Math.PI/180);
+  const [du,dv]=site.offset||[0,0],scale=KM_PER_M*1000;
+  return {dx:(site.lon-lon)*m/scale+du,dz:(lat-site.lat)*111320/scale+dv,m};
+}
 const MAP_SITES=[
   {city:'tvr',osm:'way/147009896',name:'Глобус',lat:56.8158179,lon:35.8863804,
    kind:'market',levels:1,edge:[[56.8167684,35.8863028],[56.815522,35.8847283]],depth:128,brand:'#DC5721'},
@@ -1363,9 +1376,8 @@ const MAP_SITES=[
   {city:'tvr',osm:'node/254979268',name:'Обелиск Победы',lat:56.8619174,lon:35.8933257,kind:'obelisk',offset:[-4,5]},
   {city:'kln',osm:'node/1757323256',name:'Бюст П. И. Чайковского',lat:56.3320693,lon:36.7108248,kind:'bust'}
 ].map(site=>{
-  const c=CITY[site.city],[lat,lon]=GEO_CENTERS[site.city],m=111320*Math.cos(lat*Math.PI/180);
-  const [du,dv]=site.offset||[0,0],scale=KM_PER_M*1000;
-  const x=c.x+(site.lon-lon)*m/scale+du,z=c.z+(lat-site.lat)*111320/scale+dv;
+  const c=CITY[site.city],{dx,dz,m}=localGeo(site.city,site);
+  const x=c.x+dx,z=c.z+dz;
   if(site.edge){
     const [a,b]=site.edge,dx=(b[1]-a[1])*m,dz=(a[0]-b[0])*111320;
     site.ry=Math.atan2(-dz,dx);
@@ -2313,6 +2325,12 @@ const World = (() => {
   function padWithDrive(type, city, node, ang, w, d, extra = 0) {
     if (typeof ang === 'object') { extra = ang.extra; ang = ang.ang; }
     const reach = Math.max(...node.adj.map(a => a.e.hw)) + 14;
+    const site=PAD_SITES[city]?.[type];
+    if(site){
+      const {dx,dz}=localGeo(city,site);
+      ang=Math.atan2(dz,dx);
+      extra=Math.hypot(dx,dz)-d/2-reach-16;
+    }
     const ux = Math.cos(ang), uz = Math.sin(ang), len = reach + 16 + extra;
     const ex = node.x + ux * len, ez = node.z + uz * len;
     const pad = addPad(type, city, ex + ux * d / 2, ez + uz * d / 2, ang, w, d, node.y);
@@ -2320,6 +2338,7 @@ const World = (() => {
     pn.y = node.y;
     const drive=edgeFromPts(node, pn, 'drive', null, straightPts(node.x, node.z, ex, ez, 4));
     if(type==='depot') drive.depotEntry=true;
+    if(site) pad.address=site.address;
     pad.node = pn.id;
     return pad;
   }
@@ -2508,6 +2527,9 @@ const World = (() => {
         for (let k = 0; k < 24 && !best; k++) {
           const a = k / 24 * Math.PI * 2 + 0.3, x = c.x + Math.cos(a) * dist, z = c.z + Math.sin(a) * dist;
           if (Math.hypot(x - c.x, z - c.z) + r > c.R + 95) continue;
+          // Оставляем проход между ансамблем и зданиями с фиксированными координатами.
+          if (MAP_SITES.some(site => site.city === c.id && site.kind === 'market' &&
+              Math.hypot(site.x - x, site.z - z) < r + Math.hypot(site.w, site.d) / 2 + 5)) continue;
           if (distToEdges(x, z, r + 12) < r + 6) continue;
           if (W.pads.some(p => padDist(p, x, z) < r + 6)) continue;
           if (lakeDist(x, z).d < r + 8) continue;
@@ -6737,7 +6759,7 @@ const WorldGen = (() => {
   }
 
   // Пешеходная связь с существующим тротуаром в сжатой уличной сети.
-  function siteWalk(x,z,top,width,entrance){
+  function siteWalk(x,z,top,width,placed,entrance){
     const r=World.roadAt(x,z,55);
     if(!r || !urban(x,z)) return;
     const f=World.edgeFrame(r.e,r.s), len=r.d-r.e.hw-WALK;
@@ -6746,6 +6768,7 @@ const WorldGen = (() => {
     const count=Math.ceil(len/1.5),rows=[];
     for(let i=0;i<=count;i++){
       const t=i/count,u=t*len,px=x+dx*u,pz=z+dz*u;
+      placed.push({x:px,z:pz,r:width/2+.75});
       const h=lerp(top,f.y+CURB,t);
       // У крыльца первый срез параллелен фасаду, последний — бордюру.
       const across=entrance && i===0 ? entrance : [-dz,dx];
@@ -6814,7 +6837,7 @@ const WorldGen = (() => {
       const [ex,ez]=at(0,face-.56);World.addBox(ex,ez,4.4,1.12,ry,'bld');
       Places.paved.push([at(-w/2,face-2.1),at(w/2,face-2.1),at(w/2,d/2),at(-w/2,d/2)]);
       const [ax,az]=at(0,face-2.05);
-      siteWalk(ax,az,y+.51,2.9,[cs,-sn]);
+      siteWalk(ax,az,y+.51,2.9,placed,[cs,-sn]);
       placed.push({x,z,r:Math.hypot(w,d)/2+2});
     } else {
       const tall=kind==='obelisk', r=tall?2.55:1.65,bronze=col('#594C39');
@@ -6859,7 +6882,7 @@ const WorldGen = (() => {
         g.fillText(tall?'1941 – 1945':'П. И. Чайковский',128,46);
       });
       signQuad({sign:b.sign,prop:b.prop},x,y+1,z-(tall?1.23:.53),0,-1,tall?1.46:.87,tall ? .42:.25,plate);
-      siteWalk(x,z-r+.49,y+.18,tall?1.8:1.5);
+      siteWalk(x,z-r+.49,y+.18,tall?1.8:1.5,placed);
       World.addCircle(x,z,r,'bld');placed.push({x,z,r:r+1});
     }
   }
@@ -6896,8 +6919,8 @@ const WorldGen = (() => {
       if (!done) console.warn('Нет места под достопримечательность', c.id);
     }
     // жилые кварталы вдоль улиц
-    if (c.id !== 'msk') fillCity(b, c, placed, rng);
     for(const site of MAP_SITES) if(site.city===c.id) mappedSite(b,site,placed);
+    if (c.id !== 'msk') fillCity(b, c, placed, rng);
     // склад и АЗС
     if (c.depot) buildDepot(b, c.depot, c);
     if (c.gas) buildGas(b, c.gas);
@@ -7113,7 +7136,13 @@ const WorldGen = (() => {
     const uv = Tex.signs.make('depot_' + name, 384, 82, (g, w0, h0) => {
       g.scale(0.75, 0.75); const w = 512, h = 110;
       g.fillStyle = '#FF6A2B'; roundRect(g, 0, 0, w, h, 20); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      fitText(g, 'СКЛАД · ' + name.toUpperCase(), w - 40, 46, 800, 'Unbounded'); g.fillText('СКЛАД · ' + name.toUpperCase(), w / 2, h / 2 + 2);
+      const title='СКЛАД · '+name.toUpperCase();
+      fitText(g,title,w-40,pd.address?39:46,800,'Unbounded');
+      g.fillText(title,w/2,pd.address?34:h/2+2);
+      if(pd.address){
+        fitText(g,pd.address,w-36,32,800);
+        g.fillText(pd.address,w/2,81);
+      }
     });
     const sp = P(pd.d / 2 + 0.7, 0);
     const bsign = { sign: b.sign, prop: b.prop };
@@ -10853,7 +10882,7 @@ const Game = (() => {
     return {
       v: 1, created: Date.now(), savedAt: Date.now(),
       company: 'СеверТранс', money: ECON.startMoney, xp: 0, level: 1,
-      time: 9 * 60, pos: null, activeTruck: t0.id,
+      time: 9 * 60, padLayout: 1, pos: null, activeTruck: t0.id,
       trucks: [t0], drivers: [], trips: [], job: null, board: [], boards: {}, boardAt: 0, boardRefreshAt: 0,
       candidates: [], candAt: 0, discovered: ['msk'], visitedDepots: [],
       upgrades: { marketing: 0, dispatch: 0, fuelcard: 0, service: 0, insurance: 0, garage: 0, cruise: 0, lanekeep: 0 },
@@ -10885,10 +10914,26 @@ const Game = (() => {
     if (!S.candidates.length) refreshCandidates();
     return S;
   };
+  // Старые координаты фиксированы: генератор может измениться ещё раз.
+  function restorePadPosition(pos){
+    if(!pos)return pos;
+    for(const [city,type,x,z,ang] of [
+      ['kln','depot',-860.86777,-1041.49976,.5256378],
+      ['tvr','depot',-1758.18403,-2129.41332,-1.66522261],
+      ['tvr','gas',-1740.92315,-1929.56257,1.49096634]
+    ]){
+      const p=CITY[city][type],cs=Math.cos(ang),sn=Math.sin(ang);
+      const u=(pos.x-x)*cs+(pos.z-z)*sn,v=(pos.z-z)*cs-(pos.x-x)*sn;
+      if(Math.abs(u)<=p.d/2 && Math.abs(v)<=p.w/2)
+        return {x:p.x+u*p.ux+v*p.vx,z:p.z+u*p.uz+v*p.vz,h:pos.h+ang-p.ang};
+    }
+    return pos;
+  }
   function normalize(st) {
     const d = G.defaultState();
     if (!st || typeof st !== 'object') return d;
     const s = Object.assign(d, st);
+    if(!st.padLayout){s.pos=restorePadPosition(st.pos);s.padLayout=1;}
     s.upgrades = Object.assign(G.defaultState().upgrades, st.upgrades || {});
     s.stats = Object.assign(G.defaultState().stats, st.stats || {});
     s.settings = Object.assign(G.defaultState().settings, st.settings || {});
@@ -11901,18 +11946,19 @@ const MapView = (() => {
       if (boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       boxes.push(box); textHalo(g, vl.name, s[0], s[1], size, '#5b6170', 700);
     }
-    if(v.scale>=.85) for(const site of MAP_SITES){
+    if(v.scale>=.85) for(const site of MAP_SITES.concat(World.pads.filter(p=>p.address))){
+      const name=site.address||site.name;
       const [x,y]=toScreen(v,w,h,site.x,site.z);
       if(x<0||y<0||x>w||y>h)continue;
-      const market=site.kind==='market',color=market?'#22655C':'#905828';
-      icon(g,x,y,16,color,market?'М':'★');
+      const market=site.kind==='market',color=site.address?'#7C3A1A':market?'#22655C':'#905828';
+      if(!site.address) icon(g,x,y,16,color,market?'М':'★');
       if(v.scale<1.3)continue;
-      g.font='800 12px Manrope';const half=g.measureText(site.name).width/2+4;
-      for(const dy of [18,-18,34,-34]){
+      g.font='800 12px Manrope';const half=g.measureText(name).width/2+4;
+      for(const dy of [22,-22,38,-38]){
         const rect=[x-half,y+dy-8,x+half,y+dy+8];
         if(rect[0]<0||rect[2]>w||rect[1]<0||rect[3]>h||
            boxes.some(b=>rect[0]<b[2]&&rect[2]>b[0]&&rect[1]<b[3]&&rect[3]>b[1])) continue;
-        boxes.push(rect);textHalo(g,site.name,x,y+dy,12,color);break;
+        boxes.push(rect);textHalo(g,name,x,y+dy,12,color);break;
       }
     }
     // достопримечательности
