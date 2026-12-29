@@ -3160,6 +3160,16 @@ const World = (() => {
     const t=clamp(1-(e.len-s)/Math.max(.01,W.entryLength(e)),0,1);
     return e.hw+(side>0 ? 7.6*Math.pow(t,1.65) : 2*t*t*t);
   };
+  W.shoulderDip=(e,s,side)=>{
+    if(e.kind!=='road'||e.ring||s<30||s>e.len-30)return 0;
+    return .115*smooth(.42,.98,Math.sin(.113*s+side*2.7)*Math.sin(.037*s));
+  };
+  W.workShift=(e,s)=>e.works ? .36*(1-smooth(24,56,Math.abs(s-e.works))) : 0;
+  W.workLimit=t=>{
+    const r=W.roadAt(t.x,t.z,12);
+    if(!r?.e.works||r.s<r.e.works-52||r.s>r.e.works+42)return 0;
+    return r.tx*t.forward.x+r.tz*t.forward.z>0?40:0;
+  };
   W.groundAt = function (x, z) {
     let h = terrainH(x, z), surf = 'ground';
     const r = W.roadAt(x, z, 14);
@@ -3176,7 +3186,7 @@ const World = (() => {
       const dd = r.d - W.roadWidth(r.e,r.s,r.side);
       if (dd < 0 || (dd<.22 && r.e.ring && r.e.entries?.some(a=>a.side===Math.sign(r.side) && Math.abs(a.s-r.s)<a.mouth))) { h = r.y; surf = 'road'; }
       else if (dd < W.WALK && !r.e.ring && r.y > h - 0.6 && W.urban(x, z)) { h = r.y + W.CURB; surf = 'walk'; }
-      else if (dd < W.SHOULDER && r.y > h - 0.6) { const sh = r.y - 0.32 * dd / W.SHOULDER; if (sh > h) { h = sh; surf = 'shoulder'; } }
+      else if (dd < W.SHOULDER && r.y > h - 0.6) { const dip=W.shoulderDip(r.e,r.s,Math.sign(r.side)); const sh = r.y - 0.32 * dd / W.SHOULDER - dip*Math.min(dd/.58,(W.SHOULDER-dd)/(W.SHOULDER-.58)); if (sh > h) { h = sh; surf = 'shoulder'; } }
     }
     return { h, surf, road: r };
   };
@@ -5167,7 +5177,7 @@ const WorldGen = (() => {
         }`);
     };
     const lm = (map, vc) => MAT({ map, vertexColors: !!vc, roughness: 0.88 });
-    M.roadHw = lm(Tex.roadHw); M.roadRd = lm(Tex.roadRd); M.roadSt = lm(Tex.roadSt); M.roadDrive = lm(Tex.roadDrive); M.asphalt = lm(Tex.asphalt); M.concrete = lm(Tex.concrete);
+    M.roadHw = lm(Tex.roadHw); M.roadRd = lm(Tex.roadRd,true); M.roadSt = lm(Tex.roadSt); M.roadDrive = lm(Tex.roadDrive); M.asphalt = lm(Tex.asphalt,true); M.concrete = lm(Tex.concrete);
     M.gravel = lm(Tex.gravel, true); M.walk = lm(Tex.paving, true);
     M.mark = MAT({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, roughness: 0.8 });
     M.prop = MAT({ vertexColors: true, roughness: 0.85 });
@@ -5312,7 +5322,7 @@ const WorldGen = (() => {
   const roadGeo = (ch, kind) => kind === 'hw' ? ch.rdHw : kind === 'road' ? ch.rdRd : kind === 'street' ? ch.rdSt : ch.rdDrive;
   // кромка дороги: тротуар с бордюром в городе или гравийная обочина за городом.
   // A,B — точки кромки (по ходу), n — единичная нормаль наружу для A и B, y — высоты
-  function verge(ch, A, B, nA, nB, city, sa, sb) {
+  function verge(ch, A, B, nA, nB, city, sa, sb, e, side) {
     const off = (p, n, d, dy) => [p.x + n.x * d, p.y + dy, p.z + n.z * d];
     // проверка ориентации: «наружу» должно быть справа от направления A→B
     const tx = B.x - A.x, tz = B.z - A.z, right = (-tz * nA.x + tx * nA.z) > 0;
@@ -5329,7 +5339,12 @@ const WorldGen = (() => {
     } else {
       // пологая гравийная обочина (без насыпи) и юбка вниз, чтобы не было щели с землёй
       const i0 = off(A, nA, 0, 0), i1 = off(B, nB, 0, 0), o0 = off(A, nA, SHOULDER, -0.32), o1 = off(B, nB, SHOULDER, -0.32);
-      quadUp(i0, i1, o0, o1, ch.gravel, RC.gravel, [0, sa / 2, 0.9, sa / 2, 0.9, sb / 2, 0, sb / 2]);
+      const da=e?World.shoulderDip(e,sa,side):0,db=e?World.shoulderDip(e,sb,side):0;
+      if(da||db){
+        const m0=off(A,nA,.58,-.32*.58/SHOULDER-da),m1=off(B,nB,.58,-.32*.58/SHOULDER-db);
+        quadUp(i0,i1,m0,m1,ch.gravel,mulc(RC.gravel,1-2*(da+db)),[0,sa/2,.29,sa/2,.29,sb/2,0,sb/2]);
+        quadUp(m0,m1,o0,o1,ch.gravel,RC.gravel,[.29,sa/2,.9,sa/2,.9,sb/2,.29,sb/2]);
+      }else quadUp(i0, i1, o0, o1, ch.gravel, RC.gravel, [0, sa / 2, 0.9, sa / 2, 0.9, sb / 2, 0, sb / 2]);
       wall(o0, o1, A.y - 1.1, A.y - 0.32, true, ch.gravel, RC.gravel);
     }
   }
@@ -5342,6 +5357,7 @@ const WorldGen = (() => {
     if(len<2.3 || h-World.terrainH(x,z)<.055)return false;
     const pit={x,z,h,slope:(c[1]+d[1]-a[1]-b[1])/len,fx:dx/len,fz:dz/len,length:Math.min(.94,len*.22)*(.8+.2*rng()),
       width:.28+.065*rng(),depth:Math.min(.048+.038*rng(),h-World.terrainH(x,z)-.012)};
+    pit.asphalt=color===RC.W;
     World.addPit(pit);
     const mesh=[],steps=8;
     for(let i=0;i<=steps;i++){
@@ -5502,6 +5518,125 @@ const WorldGen = (() => {
       }
     }
   }
+  // Вставки заменяют полотно между станциями, сохраняя исходную разметку по бокам.
+  function wornPanel(e,a,b,ch,road,mid){
+    if(e.ring||e.entries||e.crossings?.some(s=>Math.abs(mid-s)<9)||e.len<210||mid<65||mid>e.len-65||
+       (e.kind!=='road'&&e.kind!=='hw')||urban(a.x,a.z)||b.s-a.s<2.6)return false;
+    const seed=hash2(Math.round(a.x*4),Math.round(a.z*4),37);
+    if(seed>(e.kind==='road' ? .065 : .014))return false;
+    const rng=mulberry32(seed*1e9),side=rng()<.5?-1:1;
+    const lane=side*e.lanes[e.lanes.length-1],center=lane+(rng()<.5?-.95:.95);
+    const pt=(p,d)=>[p.x+p.rx*d,p.y,p.z+p.rz*d];
+    const u=d=>.5+d/(2*e.hw);
+    const strip=(lo,hi)=>road.quad(pt(a,lo),pt(a,hi),pt(b,hi),pt(b,lo),RC.W,
+      [u(lo),a.s/12,u(hi),a.s/12,u(hi),b.s/12,u(lo),b.s/12]);
+    if(e.kind==='road'&&rng()<.42){
+      const lo=center-.38,hi=center+.38;
+      if(pitPanel(road,pt(a,lo),pt(a,hi),pt(b,hi),pt(b,lo),u(lo),u(hi),a.s/12,b.s/12,RC.W,rng)){
+        strip(-e.hw,lo);strip(hi,e.hw);return true;
+      }
+    }
+    const half=.44+rng()*.91,offset=(rng()-.5)*(1.43-half);
+    const lo=lane+offset-half,hi=lane+offset+half;
+    strip(-e.hw,lo);strip(hi,e.hw);
+    const at=(d,t)=>{const end=pt(b,d);return pt(a,d).map((v,i)=>lerp(v,end[i],t));};
+    const begin=.05+.27*rng(),end=.66+.29*rng();
+    for(const [t0,t1] of [[0,begin],[end,1]])road.quad(at(lo,t0),at(hi,t0),at(hi,t1),at(lo,t1),RC.W,
+      [u(lo),lerp(a.s,b.s,t0)/12,u(hi),lerp(a.s,b.s,t0)/12,u(hi),lerp(a.s,b.s,t1)/12,u(lo),lerp(a.s,b.s,t1)/12]);
+    const patch=(l,r,s,t,c)=>surfaceQuad(ch.asph,at(l,s),at(r,s),at(r,t),at(l,t),c,6);
+    const tar=col('#777679'),gap=.055/(b.s-a.s);
+    patch(lo,hi,begin,begin+gap,tar);patch(lo,hi,end-gap,end,tar);
+    patch(lo,lo+.045,begin+gap,end-gap,tar);patch(hi-.045,hi,begin+gap,end-gap,tar);
+    patch(lo+.045,hi-.045,begin+gap,end-gap,col(rng()<.6?'#B1AFB0':'#D0CCC9'));
+    return true;
+  }
+
+  function buildWorks(){
+    const e=World.edges.find(e=>e.a==='msk@kln'&&e.b==='kln');
+    if(!e)return;
+    const loc=(s,d)=>{
+      const p=World.edgeFrame(e,s);
+      return {...p,x:p.x+p.rx*d,z:p.z+p.rz*d};
+    };
+    let s=Math.round(e.len*.5);
+    for(;s<e.len-160;s+=12){
+      let clear=true;
+      for(let i=-90;i<=48;i+=3){
+        const p=loc(s+i,8.7);
+        if(Math.abs(p.y-World.terrainH(p.x,p.z))>.85||([-90,-87,-54,-51,3,6,9,42].includes(i)&&World.collideCircle(p.x,p.z,1.45))||World.dirtAt(p.x,p.z)!==undefined){clear=false;break;}
+      }
+      if(clear)break;
+    }
+    if(s>=e.len-160)return;
+    e.works=s;
+    const orange=col('#FF621C'),black=col('#21232A'),white=col('#FFF8E3');
+    for(let i=-36;i<=36;i+=4){
+      const d=7.32+.98*smooth(22,36,Math.abs(i)),p=loc(s+i,d);
+      const g=chunkAt(p.x,p.z).prop,y=p.y-.32*Math.max(0,d-e.hw)/SHOULDER;
+      g.box(p.x,y,p.z,.46,.07,.46,black);
+      for(let j=0;j<5;j++)g.cyl(p.x,y+.07+j*.14,p.z,.186-j*.03,.156-j*.03,.14,9,j%2?white:orange);
+    }
+    // Фрезерованная полоса по краю, конусы оставляют свободными обе полосы движения.
+    for(let i=-21;i<21;i++){
+      const point=(k,d)=>{const p=loc(s+k,d);return [p.x,p.y+.014,p.z];};
+      const p=loc(s+i,7.6),ch=chunkAt(p.x,p.z);
+      for(let j=0;j<6;j++){
+        const d=7.37+j*.07;
+        surfaceQuad(ch.asph,point(i,d),point(i,d+.07),point(i+1,d+.07),point(i+1,d),col(j%2?'#A29D96':'#CBC6BD'),3);
+      }
+    }
+    const p=loc(s+6,8.8),yaw=Math.atan2(p.tx,p.tz),g=chunkAt(p.x,p.z).prop;
+    const yellow=col('#F6AA19'),steel=col('#74787D'),glass=col('#304550');
+    const box=(d,h,u,w,H,L,c)=>g.box(p.x+p.rx*d+p.tx*u,p.y+h-.16,p.z+p.rz*d+p.tz*u,w,H,L,c,yaw);
+    box(0,.68,0,1.68,.46,3.8,yellow);box(0,1.14,1.14,1.5,.57,1.24,yellow);
+    box(0,1.14,-.38,1.42,1.43,1.64,glass);box(0,2.57,-.38,1.64,.13,1.84,yellow);
+    for(const d of [-.72,.72]){
+      for(const u of [-1.17,.41])box(d,1.13,u,.09,1.46,.09,black);
+      for(let i=0;i<5;i++)box(d*1.05,1.23,.7+i*.19,.04,.32,.08,black);
+      box(d,1,-1.92,.24,.14,.08,white);
+    }
+    box(.48,2.7,.1,.18,.2,.18,orange);
+    box(0,1.14,-1.23,1.56,.12,.15,black);
+    box(0,2.35,-1.23,1.56,.1,.13,black);
+    box(0,1.24,-1.23,.06,1.15,.09,black);
+    for(const d of [-.54,.54]){
+      box(d,2.41,-1.32,.27,.12,.07,white);
+      box(d,.88,-1.92,.27,.09,.07,col('#BA2D20'));
+    }
+    for(const u of [-1.32,1.32]){
+      const rim=(d,i)=>{const a=i*Math.PI/9,v=u+.48*Math.cos(a);
+        return [p.x+p.rx*d+p.tx*v,p.y+.32+.48*Math.sin(a),p.z+p.rz*d+p.tz*v];};
+      for(let i=0;i<18;i++){
+        g.quad(rim(-.86,i),rim(.86,i),rim(.86,i+1),rim(-.86,i+1),steel);
+        for(const d of [-.86,.86]){
+          const c=[p.x+p.rx*d+p.tx*u,p.y+.32,p.z+p.rz*d+p.tz*u];
+          g.tri(c,rim(d,d>0?i+1:i),rim(d,d>0?i:i+1),black);
+        }
+      }
+      for(const d of [-.9,.9])box(d,.42,u,.1,.52,1.12,yellow);
+    }
+    World.addBox(p.x,p.z,1.85,3.72,yaw,'roller');
+    for(const k of [-87,-52,42]){
+      const q=loc(s+k,8.85),ch=chunkAt(q.x,q.z),y=q.y-.21;
+      const uv=Tex.signs.make('works'+k,128,128,c=>{
+        c.lineJoin='round';c.lineWidth=10;c.strokeStyle='#D52321';c.fillStyle='#FFDF34';
+        c.beginPath();
+        if(k===-87){c.moveTo(64,10);c.lineTo(120,111);c.lineTo(8,111);c.closePath();c.fill();c.stroke();
+          c.strokeStyle='#181818';c.lineWidth=7;c.beginPath();c.moveTo(45,99);c.lineTo(59,73);c.lineTo(70,98);c.moveTo(59,73);c.lineTo(68,55);c.lineTo(76,76);c.stroke();
+          c.fillStyle='#181818';c.beginPath();c.arc(73,45,6,0,7);c.fill();c.lineWidth=3;c.beginPath();c.moveTo(47,56);c.lineTo(92,99);c.stroke();
+          c.beginPath();c.moveTo(75,101);c.lineTo(88,86);c.lineTo(102,101);c.fill();
+        }else{
+          c.arc(64,64,54,0,7);if(k>0){c.fillStyle='#fff';c.strokeStyle='#444';c.lineWidth=3;}c.fill();c.stroke();
+          c.fillStyle='#171717';c.font='bold 62px Arial';c.textAlign='center';c.fillText('40',64,86);
+          if(k>0)for(let i=-1;i<=1;i++){c.beginPath();c.moveTo(28+i*6,100+i*6);c.lineTo(100+i*6,28+i*6);c.stroke();}
+        }
+      });
+      uv.shape=k===-87?'tri':'round';
+      ch.prop.box(q.x,y,q.z,.085,2.1,.085,steel);
+      signQuad(ch,q.x-.075*q.tx,y+1.43,q.z-.075*q.tz,-q.tx,-q.tz,1.18,1.18,uv);
+      World.addCircle(q.x,q.z,.16,'pole');
+    }
+  }
   function buildLinearRoads() {
     const W = World;
     for (const e of W.edges) {
@@ -5549,7 +5684,7 @@ const WorldGen = (() => {
         const road=roadGeo(ch,e.kind);
         const zebra=e.zebras?.some(s=>Math.abs(mid-s)<2);
         if (!zebra && (!entry || ds<.5 || (ds>2.5 && ds<3.5))) {
-          road.quad(L0,R0,R1,L1,RC.W,[0,a.s/12,1,a.s/12,1,b.s/12,0,b.s/12]);
+          if(bridge[i]||bridge[i+1]||!wornPanel(e,a,b,ch,road,mid))road.quad(L0,R0,R1,L1,RC.W,[0,a.s/12,1,a.s/12,1,b.s/12,0,b.s/12]);
         } else {
           // Прерываем только краевую полосу. Остальная разметка сохраняет ширину и фазу.
           const strip=(lo,hi,ul,uh)=>{
@@ -5582,8 +5717,8 @@ const WorldGen = (() => {
           continue;
         }
         const ea = (p, sg) => ({ x: p.x + p.rx * hw * sg, y: p.y, z: p.z + p.rz * hw * sg });
-        if (entry?.side !== 1) verge(ch, ea(a, 1), ea(b, 1), { x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }, city, a.s, b.s);
-        if (entry?.side !== -1) verge(ch, ea(b, -1), ea(a, -1), { x: -b.rx, z: -b.rz }, { x: -a.rx, z: -a.rz }, city, b.s, a.s);
+        if (entry?.side !== 1) verge(ch, ea(a, 1), ea(b, 1), { x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }, city, a.s, b.s,e,1);
+        if (entry?.side !== -1) verge(ch, ea(b, -1), ea(a, -1), { x: -b.rx, z: -b.rz }, { x: -a.rx, z: -a.rz }, city, b.s, a.s,e,-1);
       }
     }
   }
@@ -8037,7 +8172,7 @@ const WorldGen = (() => {
     await tick(0.76, 'Ставим знаки и фонари');
     buildRoadside(); buildRoadsideGas(); roadLife();
     Places.build({ chunkAt, newB: newCityBuilders, M, Q, scene, G, signQuad, streetLight, church, dome, apartment });
-    buildSignals(); buildTrafficSigns();
+    buildSignals(); buildTrafficSigns(); buildWorks();
     for(const e of World.edges) if(!e.ring && (e.kind==='road'||e.kind==='hw')) bendRails(e);
     await tick(0.82, 'Высаживаем леса');
     makeImpostors(renderer); G.uLod.value = Q.treeLod || 200;
@@ -9172,7 +9307,7 @@ const Vehicle = (() => {
     // ---------- физика: двигатель → коробка → колёса, шины с уводом, уклоны ----------
     checkPits(dt,events){
       const speed=Math.abs(this.v);
-      if(this.surface!=='dirt'&&!this.trailerDirt){this.pitContacts=null;return;}
+      if(this.surface!=='dirt'&&this.surface!=='road'&&!this.trailerDirt&&!this.trailer){this.pitContacts=null;return;}
       const contacts=this.pitContacts||(this.pitContacts=[null,null,null]);
       const steps=Math.max(1,Math.ceil(speed*dt/.35));
       for(let axle=0;axle<3;axle++){
@@ -10235,7 +10370,7 @@ const Traffic = (() => {
   }
   function carPos(car) {
     const e = car.e, p = World.pointOnEdge(e, car.dir > 0 ? car.s : e.len - car.s);
-    const tx = p.tx * car.dir, tz = p.tz * car.dir, off = e.lanes[car.lane];
+    const tx = p.tx * car.dir, tz = p.tz * car.dir, off = e.lanes[car.lane]-(car.dir>0&&car.lane===1?World.workShift(e,car.s):0);
     return { x: p.x - tz * off, z: p.z + tx * off, y: p.y, tx, tz };
   }
   // Ищем точку вдоль дороги, включая изгибы и сквозной проезд через узлы.
@@ -10384,6 +10519,10 @@ const Traffic = (() => {
         if (ah > 0 && ah < 45 && lat < 2.8) gap = Math.min(gap, ah - c.r - TYPES[car.type].L / 2);
       }
       let vt = car.turn ? Math.min(car.vmax, car.type === 'semi' || car.type === 'bus' ? 6.5 : car.turn.sharp ? 7 : 9) : car.vmax;
+      if(car.e.works&&car.dir>0&&!car.turn){
+        const ds=car.s-car.e.works;
+        if(ds>=-125&&ds<42)vt=Math.min(vt,40/3.6+Math.max(0,-52-ds)*.22);
+      }
       if (gap < 45) vt = Math.min(vt, Math.max(0, (gap - 3) * 0.55));
       if (car.hit > 0) vt = 0;
       const dv = clamp(vt - car.v, -9 * dt, (L > 7 ? 1.6 : 3) * dt);
@@ -11111,7 +11250,7 @@ const GroundFX=(()=>{
       if(wet>.2)for(const e of events)if(e.kind==='pothole'){
         const p=e.pit;
         for(let i=0;i<Math.ceil(40*wet*e.power);i++)emit(p.x,p.h,p.z,e.axle===2?t.th:t.h,e.side,t.v,true);
-        if(e.axle!==2)mud.value=Math.min(1,mud.value+.05*wet*e.power);
+        if(!p.asphalt&&e.axle!==2)mud.value=Math.min(1,mud.value+.05*wet*e.power);
       }
     }
     const a=spray.geometry.attributes;
@@ -13824,7 +13963,7 @@ const Main = (() => {
     // навигатор в кабине рисует живую карту
     Vehicle.navDraw = (g, w, h) => {
       const c = World.inCity(truck.x, truck.z), rc = World.roadAt(truck.x, truck.z, 20);
-      MapView.drawNav(g, w, h, { player: M.playerPos(), route, target: route && route.target ? { x: route.target.x, z: route.target.z } : null, nav: navInfo, speed: truck.speedKmh, limit: World.serviceAt(truck.x,truck.z)?.limit || (c ? 60 : 0), t: performance.now() / 1000,
+      MapView.drawNav(g, w, h, { player: M.playerPos(), route, target: route && route.target ? { x: route.target.x, z: route.target.z } : null, nav: navInfo, speed: truck.speedKmh, limit: World.workLimit(truck) || World.serviceAt(truck.x,truck.z)?.limit || (c ? 60 : 0), t: performance.now() / 1000,
         scale: lerp(1.6, 0.8, clamp(truck.speedKmh / 90, 0, 1)), clock: fmtClock(S.time), road: rc && rc.e.label ? rc.e.label : c ? c.name : '' });
     };
     window.addEventListener('resize', onResize); onResize();
@@ -14164,6 +14303,7 @@ const Main = (() => {
     for (const n of World.nearNodes(px, pz)) if (n.discR && Math.hypot(px - n.x, pz - n.z) < n.discR + 8) return 0;
     const sgn = f.x * r.tx + f.z * r.tz > 0 ? 1 : -1, side = r.side * sgn;
     let target = r.e.lanes[0]; for (const L of r.e.lanes) if (Math.abs(L - side) < Math.abs(target - side)) target = L;
+    if(sgn>0&&target>4)target-=World.workShift(r.e,r.s);
     const dx = r.tx * sgn, dz = r.tz * sgn, headRight = -(dz * f.x - dx * f.z);
     return clamp(-0.3 * (side - target) - 2.6 * headRight, -0.7, 0.7);
   }
@@ -14719,7 +14859,7 @@ const Main = (() => {
         navInfo = computeNav();
         const city = World.inCity(truck.x, truck.z);
         UI.hud({ speed: truck.speedKmh, gear: truck.gear, gearN: truck.gearN, shifting: truck.shiftT > 0, rolled: !!truck.rolled,
-          fuelPct: truck.fuel / TRUCKS[truck.type].tank * 100, dmg: truck.damage, fatigue: S.settings.fatigue ? S.fatigue : null, flat: !!truck.flat, manual: truck.manual, limit: World.serviceAt(truck.x,truck.z)?.limit || (city ? 60 : 0), nav: navInfo, clock: fmtClock(S.time), night: Sky.night > 0.5, rain: Weather.rain > 0.2, ctl: M.ctlState(),
+          fuelPct: truck.fuel / TRUCKS[truck.type].tank * 100, dmg: truck.damage, fatigue: S.settings.fatigue ? S.fatigue : null, flat: !!truck.flat, manual: truck.manual, limit: World.workLimit(truck) || World.serviceAt(truck.x,truck.z)?.limit || (city ? 60 : 0), nav: navInfo, clock: fmtClock(S.time), night: Sky.night > 0.5, rain: Weather.rain > 0.2, ctl: M.ctlState(),
           sigL: truck.blinkOn && (truck.blink === -1 || truck.blink === 2), sigR: truck.blinkOn && (truck.blink === 1 || truck.blink === 2), lift: truck.rolled ? 0 : truck.lift, radio: Radio.label() });
         const it = run ? interactionNow() : null;
         UI.prompt(it, !M.isTouch());
