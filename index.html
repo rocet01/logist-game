@@ -5646,37 +5646,103 @@ const WorldGen = (() => {
       m.box(b.x,b.y+.71,b.z,.25,.09,1.96,c,a);
       World.addBox(b.x,b.z,.52,1.96,a,'barrier');
     }
-    function worker(u,d,bent){
-      const q=loc(s+u,d),geo=chunkAt(q.x,q.z).prop,navy=col('#273346'),skin=col('#BB805B');
-      const pos=(x,h,z)=>new THREE.Vector3(q.x+x*q.rx+z*q.tx,q.y+h+.02,q.z+x*q.rz+z*q.tz);
-      const limb=(a,b,r,c,top=r)=>{
-        const v=b.clone().sub(a),m=new THREE.Matrix4().makeRotationFromQuaternion(
-          new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.clone().normalize()));
-        m.setPosition(a.clone().lerp(b,.5));geo.add(new THREE.CylinderGeometry(top,r,v.length(),9),m,c);
-      };
-      const y=bent?1.22:1.4,z=bent?-.32:0;
-      for(const k of [-1,1]){
-        const boot=pos(.17*k,.07,k*.13);
-        geo.box(boot.x,q.y+.02,boot.z,.16,.14,.32,black,Math.atan2(q.tx,q.tz));
-        const knee=pos(.14*k,.49,k*.09-.09);
-        limb(boot,knee,.082,navy,.098);limb(knee,pos(.1*k,.87,0),.097,navy,.115);
-        limb(boot.clone().lerp(knee,.52),boot.clone().lerp(knee,.66),.098,white);
-        const elbow=pos(.29*k,y-.25,z-.06),hand=pos(.07*k,y-.35+k*.16,z-.36);
-        limb(pos(.19*k,y-.05,z),elbow,.085,orange);limb(elbow,hand,.066,navy);
-        limb(hand,pos(.085*k,y-.35+k*.16,z-.45),.064,black);
-      }
-      const hip=pos(0,.8,0),neck=pos(0,y,z);
-      limb(hip,neck,.189,orange,.23);
-      for(const f of [.24,.68])limb(hip.clone().lerp(neck,f),hip.clone().lerp(neck,f+.09),.2+.042*f,white);
-      const head=pos(0,y+.16,z-.05);
-      geo.cyl(head.x,head.y-.15,head.z,.113,.14,.26,10,skin);
-      geo.cyl(head.x,head.y+.065,head.z,.18,.18,.035,12,yellow);
-      geo.cyl(head.x,head.y+.1,head.z,.152,.106,.105,12,yellow);
-      const tool=pos(-.26,.05,z-.75);
-      limb(tool,pos(.21,y+.13,z-.21),.023,col('#A47744'));
-      geo.box(tool.x,tool.y,tool.z,bent ? .65 : .28,.055,.22,steel,Math.atan2(q.tx,q.tz));
+    // Две группы инстансов на всю бригаду. Матрицы сцены после загрузки неподвижны.
+    const V=THREE.Vector3,up=new V(0,1,0),rotation=new THREE.Quaternion(),matrix=new THREE.Matrix4();
+    const material=new THREE.MeshLambertMaterial(),tint=new THREE.Color();
+    function batch(geometry,capacity,name){
+      const mesh=new THREE.InstancedMesh(geometry,material,capacity);
+      mesh.name=name;mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=!!Q.shadows;
+      mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(mesh);return mesh;
     }
-    worker(-12,5.42,true);worker(-8,6.84,false);worker(13,6.25,true);
+    const rods=batch(new THREE.CylinderGeometry(1,1,1,10),90,'crew-joints');
+    const balls=batch(new THREE.SphereGeometry(1,10,7),56,'crew-details');
+    const navy=col('#273346'),skin=col('#BC835E'),wood=col('#A47744'),silver=col('#DFE6D6');
+    const delta=new V(),midpoint=new V(),scale=new V();
+    let initialized=false;
+    function part(mesh,center,w,h,d,color){
+      const i=mesh.count++;
+      mesh.setMatrixAt(i,matrix.compose(center,rotation,scale.set(w,h,d)));
+      if(!initialized)mesh.setColorAt(i,tint.fromArray(color));
+    }
+    function link(a,b,r,color){
+      delta.subVectors(b,a);
+      const length=delta.length();
+      rotation.setFromUnitVectors(up,delta.normalize());
+      part(rods,midpoint.lerpVectors(a,b,.5),r,length,r,color);
+    }
+    function joint(p,r,color,h=r){
+      rotation.identity();part(balls,p,r,h,r,color);
+    }
+    function worker(u,d,signal,phase){
+      const q=loc(s+u,d),geo=chunkAt(q.x,q.z).prop;
+      const pos=(x,h,z)=>new V(q.x+x*q.rx+z*q.tx,q.y+h+.02,q.z+x*q.rz+z*q.tz);
+      const hip=pos(0,.86,0),side=new V(q.rx,0,q.rz);
+      const legs=[-1,1].map(k=>{
+        const boot=pos(.16*k,.085,k*.13);
+        geo.box(boot.x,q.y+.02,boot.z,.16,.135,.32,black,Math.atan2(q.tx,q.tz));
+        return {k,boot,knee:pos(.14*k,.47,k*.1-.085),thigh:pos(.095*k,.87,0)};
+      });
+      return time=>{
+        const a=time*(u<0?2.32:2.83)+phase,stroke=.5+.5*Math.cos(a);
+        const wave=.5+.5*Math.sin(time*3);
+        const lean=signal ? .045+.032*Math.sin(a):.28+.37*stroke;
+        const neck=pos(0,.86+.57*Math.cos(lean),-.57*Math.sin(lean));
+        const head=neck.clone().add(new V(0,.165,0)).addScaledVector(new V(q.tx,0,q.tz),-lean*.11);
+        const base=pos(-.12,.048+.084*Math.max(0,-Math.sin(a)), -(.71+.51*stroke));
+        const shaft=pos(.11,1.34,-.2).sub(base).normalize();
+        for(const {k,boot,knee,thigh} of legs){
+          link(boot,knee,.082,navy);link(knee,thigh,.098,navy);joint(knee,.097,navy);
+          link(boot.clone().lerp(knee,.52),boot.clone().lerp(knee,.66),.089,silver);
+          const shoulder=neck.clone().addScaledVector(side,k*.19);shoulder.y-=.06;
+          let hand;
+          if(signal){
+            hand=k<0?pos(-.46-.26*wave,1.82-.41*wave,-.17):pos(.25,.81,-.13);
+          }else hand=base.clone().addScaledVector(shaft,k<0 ? .88:1.21);
+          // Находим локоть по двум звеньям руки и точке хвата на черенке.
+          const axis=hand.clone().sub(shoulder),dist=axis.length();axis.normalize();
+          const pole=new V(k*q.rx,-1,k*q.rz);
+          pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+          const elbow=shoulder.clone().lerp(hand,.5).addScaledVector(pole,Math.sqrt(Math.max(0,.335**2-dist*dist*.25)));
+          joint(shoulder,.087,orange);link(shoulder,elbow,.082,orange);
+          link(shoulder.clone().lerp(elbow,.57),shoulder.clone().lerp(elbow,.75),.087,silver);
+          joint(elbow,.074,navy);link(elbow,hand,.064,navy);joint(hand,.074,black,.083);
+          if(signal&&k<0){
+            const tip=hand.clone().add(new V(-.24*wave*q.rx,.44-.1*wave,-.24*wave*q.rz));
+            link(hand,tip,.032,black);
+            for(const f of [.15,.56])link(hand.clone().lerp(tip,f),hand.clone().lerp(tip,f+.23),.034,white);
+          }
+        }
+        link(hip,neck,.208,orange);joint(hip,.191,navy,.1);
+        for(const f of [.27,.64])link(hip.clone().lerp(neck,f),hip.clone().lerp(neck,f+.09),.214,silver);
+        joint(head,.128,skin,.158);
+        const brim=head.clone();brim.y+=.079;
+        link(brim,brim.clone().addScaledVector(up,.026),.166,yellow);
+        joint(brim.clone().addScaledVector(up,.045),.14,yellow,.1);
+        for(const k of [-1,1]){
+          const eye=head.clone().addScaledVector(side,k*.05);
+          eye.x-=q.tx*.117;eye.z-=q.tz*.117;
+          joint(eye,.027,black,.02);
+        }
+        if(!signal){
+          link(base,base.clone().addScaledVector(shaft,1.55),.022,wood);
+          link(base.clone().addScaledVector(side,-.35),base.clone().addScaledVector(side,.35),.039,steel);
+        }
+      };
+    }
+    const crew=[worker(-12,5.8,false,0),worker(-18,5.72,true,0),worker(13,6.25,false,1.8)];
+    let elapsed=0,lastPose=-1;
+    G.updateCrew=(dt,cam)=>{
+      elapsed+=dt;
+      const range=Math.hypot(cam.x-p.x,cam.z-p.z);
+      rods.visible=balls.visible=range<165;
+      if(!rods.visible||elapsed-lastPose<(range<48?1/40:1/12))return;
+      lastPose=elapsed;rods.count=balls.count=0;
+      for(const pose of crew)pose(elapsed);
+      rods.instanceMatrix.needsUpdate=balls.instanceMatrix.needsUpdate=true;
+      initialized=true;
+    };
+    G.updateCrew(0,p);
     for(const k of [-158,-52,42]){
       const q=loc(s+k,8.85),ch=chunkAt(q.x,q.z),y=q.y-.21;
       const uv=Tex.signs.make('works'+k,128,128,c=>{
@@ -14937,6 +15003,7 @@ const Main = (() => {
     Sky.updateEnv(S.time, false);
     WorldGen.setNight(Sky.night); Post.setLight(Sky.lum, Sky.night, dt);
     WorldGen.updateDetail(dt);
+    WorldGen.updateCrew?.(run?dt:0,camera.position);
     WorldGen.uTime.value = t / 1000;
     sigAcc += dt; if (sigAcc > 0.25) { sigAcc = 0; WorldGen.updateSignals(); }
     Grass.update(camera, t / 1000, Sky.light);
