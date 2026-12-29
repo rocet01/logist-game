@@ -3291,7 +3291,7 @@ const World = (() => {
   W.hitsBuilding = function (x, z, r) {
     W.colHash.query(x, z, r + 2, _bq);
     for (const o of _bq) {
-      if (o.tag !== 'bld' && o.tag !== 'fence' && o.tag !== 'trailer') continue;
+      if (o.tag !== 'bld' && o.tag !== 'fence' && o.tag !== 'trailer' && o.tag !== 'breakdown') continue;
       if (o.t === 'c') { if (Math.hypot(x - o.x, z - o.z) < r + o.r) return true; continue; }
       const dx = x - o.x, dz = z - o.z, lx = dx * o.cs - dz * o.sn, lz = dx * o.sn + dz * o.cs;
       if (Math.hypot(lx - clamp(lx, -o.hx, o.hx), lz - clamp(lz, -o.hz, o.hz)) < r) return true;
@@ -6692,22 +6692,88 @@ const WorldGen = (() => {
           const off = e.hw + 5.2, x = p.x + rx * off, z = p.z + rz * off, y = W.terrainH(x, z);
           if (!offRoad(x, z, 3.5) || W.hitsBuilding(x, z, 6) || W.waterLevel(x, z) > -900 || Math.abs(y - p.y) > 0.9) continue;
           vendorStand(chunkAt(x, z), x, y, z, -rx, -rz, p.tx, p.tz, VEND[vi++ % VEND.length], rng);
-        } else {
-          // сломалась: стоит на обочине с аварийным знаком позади
-          const off = e.hw + 1.3, x = p.x + rx * off, z = p.z + rz * off;
-          if (W.hitsBuilding(x, z, 4) || W.terrainH(x, z) < p.y - 0.6) continue;
-          const dirS = sg, hh = Math.atan2(-p.tx * dirS, -p.tz * dirS);   // по ходу движения своей полосы
-          W.parked.push({ x, z, y: p.y - 0.05, h: hh, type: rng() < 0.4 ? 'van' : rng() < 0.5 ? 'lada' : 'sedan' });
-          W.addBox(x, z, 1.9, 4.6, hh, 'car');
-          // знак аварийной остановки: 20 м позади по ходу движения
-          const bx = x - p.tx * dirS * 20, bz = z - p.tz * dirS * 20, ch = chunkAt(bx, bz), y = p.y + 0.02;
-          const tri = new THREE.ConeGeometry(0.32, 0.55, 3); tri.scale(1, 1, 0.12); tri.translate(0, 0.28, 0);
-          ch.prop.add(tri, mat(bx, y, bz, 0, Math.atan2(p.tx, p.tz), 0), col('#D7263D'));
         }
       }
     }
   }
 
+  // Места для остановки выбираем после установки знаков и отбойников.
+  function buildBreakdowns(){
+    const W=World,sites=W.breakdowns=[],dark=col('#222730');
+    const lamps=new THREE.MeshBasicMaterial({color:0xffad21,toneMapped:false});
+    const reflector=new THREE.MeshBasicMaterial({color:0xff311d,side:THREE.DoubleSide});
+    function find(e,dir,tow){
+      const radius=tow?4.3:2.6,offset=e.hw+(tow?2.95:2.56);
+      for(let s=e.trimA+100;s<e.len-e.trimB-100;s+=8){
+        const q=W.edgeFrame(e,s),tx=q.tx*dir,tz=q.tz*dir;
+        const x=q.x-tz*offset,z=q.z+tx*offset,h=Math.atan2(-tx,-tz);
+        if(W.inCity(x,z)||W.collideCircle(x,z,radius)||W.accessAt(x,z,radius)!==undefined||
+           W.isWater(x,z,-.5)||Math.abs(W.terrainH(x,z)-q.y)>.62)continue;
+        const b=W.edgeFrame(e,s-dir*(30+radius)),bx=b.x-dir*b.tz*(e.hw+.83),bz=b.z+dir*b.tx*(e.hw+.83);
+        if(W.collideCircle(bx,bz,.85)||W.accessAt(bx,bz,1)!==undefined||W.isWater(bx,bz,-.45))continue;
+        const y=W.groundAt(x,z).h;
+        let clear=true;
+        for(let k=-radius;k<=radius;k+=1)for(const d of [-1,1]){
+          const px=x+tx*k-tz*d,pz=z+tz*k+tx*d,r=W.roadAt(px,pz,16);
+          if(!r||r.e!==e||r.d<e.hw+.95||Math.abs(W.groundAt(px,pz).h-y)>.085)clear=false;
+        }
+        if(!clear)continue;
+        const sign=W.groundAt(bx,bz);
+        if(sign.surf!=='shoulder'||sign.road?.e!==e)continue;
+        return {x,y,z,h,tx,tz,s,e,dir,tow,b,bx,bz,by:sign.h};
+      }
+    }
+    const routes=['М-10','М-7','М-8','М-5','М-1','А-108','Р-132','М-3','М-2','Р-136'];
+    for(const [i,label] of routes.entries()){
+      const tow=i===0,dir=i%2?-1:1;
+      const edges=W.edges.filter(e=>e.label===label&&!e.ring&&!e.works&&e.len>270).sort((a,b)=>b.len-a.len);
+      let site;
+      for(const e of edges)if((site=find(e,dir,tow)))break;
+      if(!site)continue;
+      const {x,y,z,h,tx,tz,b,bx,bz,by}=site;
+      const type=tow?'tow':i%3===0?'lada':'sedan';
+      sites.push(site);
+      W.parked.push({x,y,z,h,type});
+      W.addBox(x,z,tow?2.52:1.8,tow?7.6:4.5,h,'breakdown');
+      if(tow)W.parked.push({x:x-tx,y:y+1.22,z:z-tz,h,type:'lada'});
+      // Складной треугольник на своей подставке повторяет направление дороги.
+      const g=chunkAt(bx,bz).prop,angle=Math.atan2(-b.tx*dir,-b.tz*dir);
+      g.box(bx,by,bz,.64,.058,.28,dark,angle);
+      const vertex=(d,v)=>[bx-b.tz*dir*d,by+v,bz+b.tx*dir*d];
+      const ring=(w,lo,top)=>[vertex(-w,lo),vertex(w,lo),vertex(0,top)];
+      const triangle=new Geo(),outside=ring(.34,.06,.67),inside=ring(.203,.137,.511);
+      for(let j=0;j<3;j++){
+        const k=(j+1)%3;
+        triangle.quad(outside[j],outside[k],inside[k],inside[j],RC.W);
+      }
+      site.sign=new THREE.Mesh(triangle.build(),reflector);scene.add(site.sign);
+      const flash=new Geo();
+      for(const k of [-1,1]){
+        const lamp=(d,v,u,w,H,l)=>flash.box(x+tx*u-tz*d,y+v,z+tz*u+tx*d,w,H,l,RC.W,h);
+        if(tow){
+          lamp(k*1.03,.91,-3.91,.26,.135,.08);
+          lamp(k*.65,3.17,2.53,.46,.19,.28);
+          lamp(k*1.12,.98,3.52,.13,.08,.06);
+        }else{
+          const old=type==='lada';
+          lamp(k*(old ? .62:.72),old ? .8:.86,old?-2.20:-2.355,.16,.085,.035);
+          lamp(k*(old ? .636:.765),old ? .54:.69,old?2.19:2.35,.11,.075,.038);
+        }
+      }
+      site.lights=new THREE.Mesh(flash.build(),lamps);
+      site.lights.visible=false;scene.add(site.lights);
+    }
+    let clock=0;
+    G.updateHazards=(dt,cam)=>{
+      clock+=dt;
+      for(const a of sites){
+        const pulse=(clock+a.s*.01)%(a.tow ? .76:.84);
+        a.sign.visible=Math.hypot(cam.x-a.bx,cam.z-a.bz)<165;
+        a.lights.visible=Math.hypot(cam.x-a.x,cam.z-a.z)<165&&
+          (a.tow?(pulse<.13||pulse>.22&&pulse<.35):pulse<.42);
+      }
+    };
+  }
   // ---------------- здания ----------------
   const ROOFS = ['#7E4B3C', '#4D6656', '#55667C', '#6A5249', '#7A8287', '#53595E'].map(col);
   function newCityBuilders() {
@@ -8365,6 +8431,7 @@ const WorldGen = (() => {
     Places.build({ chunkAt, newB: newCityBuilders, M, Q, scene, G, signQuad, streetLight, church, dome, apartment });
     buildSignals(); buildTrafficSigns(); buildWorks();
     for(const e of World.edges) if(!e.ring && (e.kind==='road'||e.kind==='hw')) bendRails(e);
+    buildBreakdowns();
     await tick(0.82, 'Высаживаем леса');
     makeImpostors(renderer); G.uLod.value = Q.treeLod || 200;
     buildTrees();
@@ -10454,6 +10521,41 @@ const Traffic = (() => {
     // ГАЗель: кабина с окнами дверей, фургон с рёбрами, задние двери, габариты
     // КАМАЗ с тентом
     const cab = (x0) => [[x0, 0.95], [x0, 2.98], [x0 + 1.25, 3.02], [x0 + 1.58, 2.7, [x0 + 1.55, 3.0]], [x0 + 1.66, 1.6], [x0 + 1.68, 0.95]];
+    makeType('tow',{Ltot:7.6,W:2.5,r:.49,bot:.95,yb:2,yr:3,tumble:.03,taper:.03,tw:.34,
+      wheels:[2.95,-2.15],dual:true,big:true,lightY:1.08,tailY:.95,lightIn:.3,pal:['#FFAD0A'],
+      grille:true,grilleH:.4,mirror:[3.1,2.3],top:cab(1.75),
+      glass:[[[3.42,1.75],[3.3,2.62]]],side:[[[3.25,1.8],[3.15,2.6],[2.45,2.62],[2.45,1.8]]],
+      extra:(d,k)=>{
+        const yellow=col('#FFA819'),red=col('#D03422');
+        d.box(0,.61,.22,1.24,.35,7.24,k.DK);
+        d.box(0,1.23,-1.36,1.02,.3,.26,k.DK);
+        d.box(0,1.31,-1.2,.66,.13,.15,k.CH);
+        for(const side of [-1,1]){
+          d.box(side*1.02,.42,-.1,.38,.52,1.64,k.DK);
+          d.box(side*1.22,.47,-.1,.035,.41,1.53,col('#656C70'));
+          d.box(side*1.25,.72,-.1,.03,.064,.28,k.CH);
+          for(const z of [-.21,2.21])for(const sign of [-1,1]){
+            const x=side*.82;
+            rod(d,[x,1.48,z],[x,1.25,z+sign*.37],.037,col('#F99119'));
+            d.box(side*.955,1.23,z+sign*.37,.36,.07,.09,k.DK);
+          }
+        }
+        d.box(0,1.02,1.13,2.48,.2,5.48,k.CH);
+        d.box(0,.72,3.8,2.46,.34,.14,k.DK);
+        d.box(0,.78,3.88,.54,.12,.02,k.PL);
+        d.box(0,3.07,-2.53,1.89,.1,.29,k.DK);
+        for(const side of [-1,1]){
+          d.box(side*.65,3.17,-2.53,.46,.18,.26,yellow);
+          d.box(side*1.245,.97,1.13,.055,.26,5.48,yellow);
+          d.box(side*1.09,1.22,-1.46,.1,1.14,.09,yellow);
+          d.box(side*.95,.89,3.88,.45,.13,.045,red);
+          d.box(side*1.03,.39,3.21,.34,.41,.09,k.DK);
+          for(let j=0;j<8;j++)d.box(side*1.276,1.05,-1.15+j*.65,.012,.084,.38,j%2?red:k.PL);
+          for(const axle of [-.21,2.21])for(const dz of [-.32,.32])
+            d.box(side*.7,1.22,axle+dz,.34,.14,.12,yellow);
+        }
+        for(let j=0;j<4;j++)d.box(0,1.4+j*.3,-1.46,2.16,.072,.075,yellow);
+      }});
     makeType('lorry', { Ltot: 7.1, W: 2.5, r: 0.52, bot: 0.95, yb: 2.0, yr: 3.0, tumble: 0.03, taper: 0.03, tw: 0.36, wheels: [2.95, -1.25, -2.6], dual: true, big: true, lightY: 1.08, tailY: 0.95, lightIn: 0.3, pal: PAL.truck, grille: true, grilleH: 0.4, mirror: [3.1, 2.3],
       top: cab(1.75), glass: [[[3.42, 1.75], [3.3, 2.62]]], side: [[[3.25, 1.8], [3.15, 2.6], [2.45, 2.62], [2.45, 1.8]]],
       extra: (d, k) => {
@@ -10505,6 +10607,7 @@ const Traffic = (() => {
     rims.name='traffic-wheels'; rims.frustumCulled=false; rims.castShadow=true; rims.count=0;
     scene.add(rims);
     for (const [name, t] of Object.entries(TYPES)) {
+      if(name==='tow')continue;
       const cap = Math.max(4, Math.ceil(n * 1.6));
       const b = new THREE.InstancedMesh(t.body, bodyMat, cap), d = new THREE.InstancedMesh(t.det, detMat, cap), h = new THREE.InstancedMesh(t.head, headMat, cap), l = new THREE.InstancedMesh(t.tail, tailMat, cap);
       const g = t.glass ? new THREE.InstancedMesh(t.glass, glassMat, cap) : null;
@@ -15109,6 +15212,7 @@ const Main = (() => {
     WorldGen.setNight(Sky.night); Post.setLight(Sky.lum, Sky.night, dt);
     WorldGen.updateDetail(dt);
     WorldGen.updateCrew?.(run?dt:0,camera.position);
+    WorldGen.updateHazards(run?dt:0,camera.position);
     WorldGen.uTime.value = t / 1000;
     sigAcc += dt; if (sigAcc > 0.25) { sigAcc = 0; WorldGen.updateSignals(); }
     Grass.update(camera, t / 1000, Sky.light);
