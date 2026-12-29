@@ -6698,6 +6698,129 @@ const WorldGen = (() => {
   }
 
   // Места для остановки выбираем после установки знаков и отбойников.
+  // Для ДТП подходит только прямой отрезок с двумя попутными полосами и запасом для перестроения.
+  function crashSites(shoulders){
+    const sites=World.crashes=[],W=World;
+    const blue=new THREE.MeshBasicMaterial({color:0x267dff,toneMapped:false});
+    const amber=new THREE.MeshBasicMaterial({color:0xffad16,toneMapped:false});
+    const red=new THREE.MeshBasicMaterial({color:0xff2418,toneMapped:false});
+    for(const label of ['М-7','М-8','М-5','М-3','М-1']){
+      const edges=W.edges.filter(e=>e.label===label&&e.kind==='hw'&&!e.works&&!e.ring&&e.lanes.length===2&&e.len>645);
+      search:for(const e of edges){
+        for(let s=330;s<e.len-280;s+=24){
+          const p=W.edgeFrame(e,s);
+          if(W.inCity(p.x,p.z)||shoulders.some(a=>a.e===e&&Math.abs(s-a.s)<150))continue;
+          let clear=true;
+          for(let u=-160;u<=52;u+=4){
+            const a=W.edgeFrame(e,s+u),x=a.x+a.rx*8.5,z=a.z+a.rz*8.5;
+            if(a.tx*p.tx+a.tz*p.tz<.94||Math.abs(a.y-W.terrainH(a.x,a.z))>.85||
+              W.accessAt(x,z,2)!==undefined||Math.abs(a.y-p.y)>.6&&Math.abs(u)<20){clear=false;break;}
+          }
+          if(!clear)continue;
+          const site={id:'crash/'+e.a+'/'+e.b,e,s,x:p.x,z:p.z,boxes:[],group:new THREE.Group()};
+          sites.push(site);build(site);break search;
+        }
+      }
+    }
+    function build(site){
+      const {s,e,group}=site;
+      group.visible=false;scene.add(group);
+      const geo=new Geo(),sign=new Geo(true),left=new Geo(),right=new Geo(),hazard=new Geo();
+      const black=col('#222631'),steel=col('#999DA0'),orange=col('#FF560C'),white=RC.W;
+      const point=(u,d)=>{
+        const p=W.edgeFrame(e,s+u);
+        return {...p,x:p.x+p.rx*d,z:p.z+p.rz*d,h:Math.atan2(-p.tx,-p.tz)};
+      };
+      function vehicle(type,u,d,angle,w,len,paint){
+        const p=point(u,d),h=p.h+angle;
+        W.parked.push({type,x:p.x,z:p.z,h,y:p.y+.01,site,paint});
+        const box=W.addBox(p.x,p.z,w,len,h,'wreck');box.dead=true;site.boxes.push(box);
+        return (g,x,y,z,width,height,length,c)=>g.box(p.x+x*Math.cos(h)+z*Math.sin(h),p.y+y,p.z-x*Math.sin(h)+z*Math.cos(h),width,height,length,c,h);
+      }
+      const patrol=vehicle('police',-16,5.96,.1,1.8,4.55,'#F6F7FA');
+      const medic=vehicle('van',13,6.03,0,2.1,6.2,'#F6F6EF');
+      const a=vehicle('sedan',-2.55,5.78,-.18,1.8,4.54,'#7D2226');
+      const b=vehicle('lada',1.96,6.27,.21,1.67,4.25,'#BAC6D0');
+      for(const k of [-1,1]){
+        const lamp=k<0?left:right;
+        patrol(geo,k*.914,.74,.16,.028,.17,2.65,col("#1863B2"));
+        patrol(lamp,k*.22,1.535,.2,.42,.14,.245,white);
+        medic(lamp,k*.68,2.9,-.8,.46,.16,.26,white);
+        medic(lamp,k*.8,2.72,3.09,.25,.12,.18,white);
+        medic(geo,k*1.055,1.17,.99,.037,.24,4.07,col('#D71F30'));
+        medic(geo,k*1.05,1.64,1.88,.058,.68,1.36,col('#324D65'));
+        medic(geo,k*1.057,1.63,.05,.055,.22,.71,col('#D71F30'));
+        medic(geo,k*1.057,1.38,.05,.055,.72,.22,col('#D71F30'));
+        medic(geo,k*.51,1.83,3.14,.81,.57,.04,col('#364959'));
+        a(hazard,k*.7,.84,2.37,.15,.09,.05,col('#FFAD16'));
+        b(hazard,k*.63,.8,2.21,.13,.09,.05,col('#FFAD16'));
+      }
+      medic(geo,0,1.22,3.15,1.98,.2,.04,col('#D71F30'));
+      medic(geo,0,2.82,-.8,1.85,.09,.28,black);
+      function responder(u,d,officer){
+        const p=point(u,d),h=p.h+(officer ? .38:Math.PI-.45);
+        const uniform=col(officer?'#182947':'#1869AC'),skin=col('#DDA77F');
+        const box=(x,y,z,w,height,len,c)=>geo.box(p.x+x*Math.cos(h)+z*Math.sin(h),p.y+y,p.z-x*Math.sin(h)+z*Math.cos(h),w,height,len,c,h);
+        for(const k of [-1,1]){
+          box(k*.116,0,-.04,.155,.13,.31,black);
+          box(k*.116,.12,0,.165,.78,.2,uniform);
+          box(k*.26,.89,0,.12,.55,.18,uniform);
+          box(k*.26,.79,0,.09,.12,.12,skin);
+        }
+        box(0,.84,0,.41,.64,.27,officer?col('#BBDC29'):uniform);
+        for(const y of [1,1.19])box(0,y,0,.42,.054,.28,white);
+        box(0,1.46,0,.13,.1,.14,skin);
+        geo.cyl(p.x,p.y+1.53,p.z,.102,.13,.225,9,skin);
+        geo.cyl(p.x,p.y+1.71,p.z,.14,.13,.08,9,officer?uniform:black);
+        if(officer)box(0,1.71,-.12,.21,.025,.16,black);
+        else {
+          box(.29,.54,0,.22,.25,.41,col('#D5342B'));
+          box(.29,.78,0,.05,.06,.16,black);
+          box(.401,.64,0,.01,.04,.15,white);
+          box(.401,.59,0,.01,.14,.04,white);
+        }
+      }
+      responder(-8,5.25,true);
+      responder(5.9,5.34,false);
+      // Небольшие фрагменты бампера остаются внутри ограждения.
+      for(let i=0;i<12;i++){
+        const p=point(Math.sin(i*9)*.85,4.86+.34*Math.cos(i*4));
+        geo.box(p.x,p.y+.012,p.z,.05+.015*i,.032,.063,i%4?black:steel,i);
+      }
+      for(let u=-52;u<=36;u+=4){
+        const p=point(u,4.21+3.14*(1-smooth(-52,-23,u)+smooth(20,36,u)));
+        geo.box(p.x,p.y,p.z,.43,.065,.43,black,p.h);
+        for(let j=0;j<5;j++)geo.cyl(p.x,p.y+.065+j*.132,p.z,.18-j*.03,.15-j*.03,.132,8,j%2?white:orange);
+      }
+      const board=(u,d,height,key,paint,w,h)=>{
+        const p=point(u,d),uv=Tex.signs.make('incident_'+key,192,96,paint);
+        signQuad({sign,prop:geo},p.x,p.y+height,p.z,-p.tx,-p.tz,w,h,uv);
+      };
+      for(const [u,d,y,key,text,bg] of [[-18.36,6.19,.81,'dps','ДПС','#134587'],[9.8,6.03,2.43,'med','103','#C62D31']]){
+        board(u,d,y,key,c=>{
+          c.fillStyle=bg;c.fillRect(0,0,192,96);c.fillStyle='#fff';c.font='bold 76px Arial';
+          c.textAlign='center';c.fillText(text,96,76);
+        },.68,.31);
+      }
+      for(const u of [-52,42]){
+        const p=point(u,7.63);
+        geo.box(p.x,p.y,p.z,.52,.11,.6,black,p.h);geo.box(p.x,p.y,p.z,.07,1.38,.07,steel,p.h);
+        const uv=Tex.signs.make('incident_speed'+u,128,128,c=>{
+          c.fillStyle=u<0?'#ffda42':'#fff';c.strokeStyle=u<0?'#C72820':'#444';c.lineWidth=u<0?11:3;
+          c.beginPath();c.arc(64,64,55,0,7);c.fill();c.stroke();
+          c.fillStyle='#181818';c.font='bold 62px Arial';c.textAlign='center';c.fillText('40',64,85);
+          if(u>0)for(let j=-1;j<=1;j++){c.beginPath();c.moveTo(28+j*6,100+j*6);c.lineTo(100+j*6,28+j*6);c.stroke();}
+        });
+        uv.shape='round';
+        signQuad({sign,prop:geo},p.x-.08*p.tx,p.y+.95,p.z-.08*p.tz,-p.tx,-p.tz,1,1,uv);
+      }
+      const detail=new THREE.Mesh(geo.build(),M.prop);detail.castShadow=!!Q.shadows;
+      site.blue=new THREE.Mesh(left.build(),blue);site.red=new THREE.Mesh(right.build(),red);
+      site.amber=new THREE.Mesh(hazard.build(),amber);
+      group.add(detail,site.amber,new THREE.Mesh(sign.build(),M.sign),site.blue,site.red);
+    }
+    return sites;
+  }
   function buildBreakdowns(){
     const W=World,sites=W.breakdowns=[],dark=col('#222730');
     const lamps=new THREE.MeshBasicMaterial({color:0xffad21,toneMapped:false});
@@ -6776,6 +6899,7 @@ const WorldGen = (() => {
       site.lights=new THREE.Mesh(flash.build(),lamps);
       site.lights.visible=false;scene.add(site.lights);
     }
+    const crashes=crashSites(sites);
     // Сохраняем только идентификаторы. При повторной загрузке не бросаем жребий заново.
     G.selectBreakdowns=(state,player,newTrip=false)=>{
       const saved=Array.isArray(state.roadEvents)?state.roadEvents:null;
@@ -6797,6 +6921,22 @@ const WorldGen = (() => {
         const pool=onRoute.length&&Math.random()<.8?onRoute:available;
         chosen.add(pick(pool).id);
       }
+      // Новый затор не должен возникнуть перед игроком или внутри уже идущего потока.
+      const current=crashes.find(a=>a.id===state.accident);
+      const occupied=a=>nearby(a)||Traffic.cars.some(c=>c.e===a.e&&c.dir===1&&c.s>a.s-205&&c.s<a.s+85);
+      let event=current;
+      if(newTrip&&!(current&&occupied(current))){
+        const free=crashes.filter(a=>a!==current&&!occupied(a));
+        const route=free.filter(a=>legs?.some(l=>l.e===a.e&&l.from<a.s&&l.to>a.s));
+        event=route.length&&Math.random()<.32?pick(route):free.length&&Math.random()<.24?pick(free):null;
+      }
+      state.accident=event?.id||null;
+      for(const a of crashes){
+        a.active=a===event;
+        if(a.active){a.e.works=a.s;a.e.accident=true;}
+        else {delete a.e.works;delete a.e.accident;a.group.visible=false;}
+        for(const box of a.boxes)box.dead=!a.active;
+      }
       state.roadEvents=[...chosen];
       for(const a of sites){
         a.active=chosen.has(a.id);a.collider.dead=!a.active;
@@ -6806,6 +6946,14 @@ const WorldGen = (() => {
     let clock=0;
     G.updateHazards=(dt,cam)=>{
       clock+=dt;
+      for(const a of crashes){
+        a.group.visible=a.active&&Math.hypot(cam.x-a.x,cam.z-a.z)<240;
+        if(!a.group.visible)continue;
+        const pulse=clock%.86;
+        a.amber.visible=clock%1<.47;
+        a.blue.visible=pulse<.16||pulse>.22&&pulse<.35;
+        a.red.visible=pulse>.43&&pulse<.59||pulse>.65&&pulse<.78;
+      }
       for(const a of sites){
         if(!a.active)continue;
         const pulse=(clock+a.s*.01)%(a.tow ? .76:.84);
@@ -10678,7 +10826,7 @@ const Traffic = (() => {
         const b = new THREE.InstancedMesh(t.body, T.bodyMat, arr.length), d = new THREE.InstancedMesh(t.parked||t.det, T.detMat, arr.length);
         const g = t.glass ? new THREE.InstancedMesh(t.glass, T.glassMat, arr.length) : null;
         const hl = new THREE.InstancedMesh(t.head, T.lampOffMat, arr.length), tl = new THREE.InstancedMesh(t.tail, T.lampOffMat, arr.length);
-        arr.forEach((p, i) => { _m.makeRotationY(p.h); _m.setPosition(p.x, p.y, p.z); b.setMatrixAt(i, _m); d.setMatrixAt(i, _m); hl.setMatrixAt(i, _m); tl.setMatrixAt(i, _m); if (g) g.setMatrixAt(i, _m); b.setColorAt(i, _c.set(p.site?t.pal[Math.floor(hash2(p.x,p.z,37)*t.pal.length)]:pick(t.pal))); });
+        arr.forEach((p, i) => { _m.makeRotationY(p.h); _m.setPosition(p.x, p.y, p.z); b.setMatrixAt(i, _m); d.setMatrixAt(i, _m); hl.setMatrixAt(i, _m); tl.setMatrixAt(i, _m); if (g) g.setMatrixAt(i, _m); b.setColorAt(i, _c.set(p.paint||(p.site?t.pal[Math.floor(hash2(p.x,p.z,37)*t.pal.length)]:pick(t.pal)))); });
         for (const m of [hl, tl]) { m.castShadow = false; m.computeBoundingSphere(); m.visible = false; m.matrixAutoUpdate = false; scene.add(m); cell.det.push(m); }
         if (g) { g.castShadow = false; g.computeBoundingSphere(); g.visible = false; g.matrixAutoUpdate = false; scene.add(g); cell.glass.push(g); }
         b.castShadow = d.castShadow = false; b.receiveShadow = true;
@@ -15177,7 +15325,7 @@ const Main = (() => {
       const road=World.roadAt(truck.x,truck.z,12);
       const approaching=World.workApproach(road)&&road.side>0&&road.s<road.e.works-24&&
         road.tx*truck.forward.x+road.tz*truck.forward.z>0;
-      if(approaching&&!worksNotice)UI.toast('Ремонт на М-10 · держитесь левой полосы','warn','🚧');
+      if(approaching&&!worksNotice)UI.toast(road.e.accident?'ДТП на '+road.e.label+' · объезд слева, 40 км/ч':'Ремонт на М-10 · держитесь левой полосы','warn','🚧');
       worksNotice=approaching;
       const dmg0 = truck.damage;
       for (const e of evs) {
