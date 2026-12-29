@@ -3133,6 +3133,7 @@ const World = (() => {
       const along=(x-a.x)*dx+(z-a.z)*dz;
       if((a.first && along<0)||(b.last && along>dx*dx+dz*dz)) continue;
       best=q.d;h=lerp(a.h,b.h,q.t);
+      if(a.contour&&b.contour)h=Math.max(h,terrainH(x,z)+.09);
       if(surface)surface.paved=paved;
     }
     return h;
@@ -4190,10 +4191,123 @@ const Places = (() => {
       ctx.dome(b,x,y+25.35,z,1.09,gold);
       Wd.addBox(x,z,8.6,8.6,q.ry,'bld');
     }
+    function industrialYard(b,v){
+      // Закрытый двор. План проездов из OSM, шлагбаум условный.
+      const [mouth,road]=v.factoryGate;
+      const gate=mouth.clone().lerp(v.factoryRoads[0].at(-2),.58);
+      const angle=Math.atan2(road.x-gate.x,road.z-gate.z),base=Wd.terrainH(gate.x,gate.z);
+      const at=F(gate.x,gate.z,angle);
+      // Общие поперечные ряды без щелей. Стыкуем бетон с краем асфальта.
+      const driveway=v.factoryRoads[0],edge=mouth.clone().lerp(driveway.at(-2),.29);
+      const street=Wd.tracks.find(t=>t.osm===28876993).rows;
+      const mid=street.findIndex(q=>Math.hypot(q.x-road.x,q.z-road.z)<.01);
+      const dist=([x,,z])=>Math.hypot(x-gate.x,z-gate.z);
+      const side=dist(street[mid].edges[0])<dist(street[mid].edges[1])?0:1;
+      // Берём вершины прямо с меша улицы, включая высоты и изломы края.
+      const lip=street.slice(mid-2,mid+3).map(q=>q.edges[side]);
+      if(side===1)lip.reverse();
+      for(const path of [[edge,...driveway.slice(0,-1).reverse()],...v.factoryRoads.slice(1)]){
+        const curve=new THREE.CatmullRomCurve3(path),steps=Math.ceil(curve.getLength()/1.25);
+        let prev;
+        for(let i=0;i<=steps;i++){
+          const p=curve.getPointAt(i/steps),t=curve.getTangentAt(i/steps);
+          const row=[-2.2,0,2.2].map(d=>{
+            const x=p.x-d*t.z,z=p.z+d*t.x;
+            return [x,Wd.terrainH(x,z)+.14,z];
+          });
+          if(!i&&path[0]===edge){
+            let last=lip;
+            for(let step=1;step<=8;step++){
+              const strip=lip.map(([x,y,z],j)=>{
+                const target=row[0].map((v,k)=>lerp(v,row[2][k],j/4));
+                const u=step/8,X=lerp(x,target[0],u),Z=lerp(z,target[2],u);
+                const h=lerp(y,target[1],u);
+                return [X,step===8?h:Math.max(h,Wd.terrainH(X,Z)+.105),Z];
+              });
+              for(let j=0;j<4;j++){
+                const pts=[last[j],last[j+1],strip[j+1],strip[j]];
+                if((pts[1][2]-pts[0][2])*(pts[2][0]-pts[0][0])<(pts[1][0]-pts[0][0])*(pts[2][2]-pts[0][2]))pts.reverse();
+                b.conc.quad(...pts,WHITE,pts.flatMap(([x,,z])=>[x/7,z/7]));
+              }
+              P.paved.push([last[0],last[4],strip[4],strip[0]].map(([x,,z])=>[x,z]));
+              last=strip;
+            }
+          }
+          if(prev){
+            for(let k=0;k<2;k++){
+              const pts=[prev[k],prev[k+1],row[k+1],row[k]];
+              b.conc.quad(...pts,WHITE,pts.flatMap(([x,,z])=>[x/7,z/7]));
+            }
+            P.paved.push([prev[0],prev[2],row[2],row[0]].map(([x,,z])=>[x,z]));
+          }
+          prev=row;
+        }
+      }
+      for(const side of [-1,1]){
+        const [x,z]=at(side*2.25,0);
+        b.prop.box(x,base-.15,z,.48,1.43,.52,col('#DA7821'),angle);
+        b.prop.box(x,base+1.28,z,.51,.08,.55,col('#363A40'),angle);
+        for(let j=0;j<4;j++){
+          const [px,pz]=at(side*(2.65+j*2.8),-.22);
+          b.prop.box(px,base-.36,pz,.23,2.55,.26,col('#777F80'),angle);
+          if(j===3)break;
+          const [cx,cz]=at(side*(4.05+j*2.8),-.22);
+          b.shed.box(cx,base-.24,cz,2.72,2.21,.12,col('#738688'),angle);
+          b.prop.box(cx,base+1.97,cz,2.8,.085,.19,col('#374246'),angle);
+          Wd.addBox(cx,cz,2.8,.28,angle,'fence');
+        }
+      }
+      for(let i=-4;i<=4;i++){
+        const [x,z]=at(i*.5,0);
+        b.prop.box(x,base+1.08,z,.5,.18,.14,col(i%2?'#F7F5E6':'#CE392A'),angle);
+      }
+      const [sx,sz]=at(4.08,.01);
+      const uv=textSign('solPass',256,96,'#1B4160','#FFFFFF',[['ВЪЕЗД',32,27],['ПО ПРОПУСКАМ',25,67]],'#FFFFFF');
+      signBoard(b,sx,base+.84,sz,Math.sin(angle),Math.cos(angle),2.25,.85,uv,0);
+      Wd.addBox(gate.x,gate.z,5,.54,angle,'fence');
+      for(const {osm,corners} of v.industrial){
+        const [a,p,q]=corners,center=a.clone().lerp(q,.5),{x,z}=center;
+        const w=a.distanceTo(p),d=p.distanceTo(q),ry=Math.atan2(a.z-p.z,p.x-a.x);
+        const T=F(x,z,ry),y=Wd.terrainH(x,z),H=osm===88123654?7:5;
+        const steel=col('#425661'),trim=col('#D5DAD8'),blue=col('#346986');
+        const box=(u,h,v,W,A,D,c,g=b.prop)=>{
+          const [X,Z]=T(u,v);g.box(X,y+h,Z,W,A,D,c,ry);
+        };
+        box(0,-1.8,0,w+.16,2.35,d+.16,steel);
+        box(0,.55,0,w,H-.55,d,trim,b.shed);
+        box(0,H,0,w+.48,.32,d+.48,steel);
+        box(0,H-.48,0,w+.08,.48,d+.08,blue);
+        for(const side of [-1,1]){
+          for(let u=-w/2+.4;u<w/2;u+=3.2)box(u,.55,side*d/2,.14,H-.55,.18,steel);
+          const count=Math.max(1,Math.floor(w/6));
+          for(let i=0;i<count;i++){
+            const u=w*((i+.5)/count-.5);
+            if(side<0){
+              box(u,0,-d/2-.12,3.94,4.18,.24,blue);
+              box(u,0,-d/2-.26,3.45,3.91,.1,steel);
+              for(let j=1;j<8;j++)box(u,j*.48,-d/2-.33,3.45,.043,.05,trim);
+              box(u,4.19,-d/2-.4,4.2,.13,1,steel);
+            }else box(u,H-2.1,d/2+.1,3.4,1.1,.12,steel,b.glass);
+          }
+        }
+        Wd.addBox(x,z,w,d,ry,'bld');
+      }
+    }
     function buildVillage(v) {
       const b = newB(), e = v.e, hw = e.hw, mid = v.s0 + v.L / 2, s1 = v.s0 + v.L;
       for (const lot of v.lots) { if (lot.shop) shopLot(b, lot); else izbaLot(b, lot, v); }
       if(v.zavidovo)zavidovo(b,v);
+      if(v.industrial){
+        industrialYard(b,v);
+        const rows=Wd.tracks.find(t=>t.osm===28876993).rows;
+        for(const p of v.streetLamps){
+          const i=rows.findIndex(q=>Math.hypot(p.x-q.x,p.z-q.z)<.01);
+          if(i<1||i>=rows.length-1)continue;
+          const dx=rows[i+1].x-rows[i-1].x,dz=rows[i+1].z-rows[i-1].z,len=Math.hypot(dx,dz);
+          const rx=-dz/len,rz=dx/len,x=p.x+rx*5.6,z=p.z+rz*5.6;
+          if(!Wd.collideCircle(x,z,1))ctx.streetLight(x,Wd.terrainH(x,z),z,-rx,-rz,chunkAt(x,z));
+        }
+      }
       if (v.church) {
         const c = v.church;
         ctx.church(b, c.x, c.y, c.z, c.ry, 0.78, pick([col('#3E5F8C'), col('#3D6B50'), col('#C59A4B'), col('#2F3E5C')], R), R() < 0.5);
@@ -5877,32 +5991,113 @@ const WorldGen = (() => {
         // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
         const cap=(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
         const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
+        if(osm===28876993||osm===259715424){
+          // На поперечном уклоне поднимаем каждую кромку над рельефом.
+          const contour=(x,z)=>[x,Math.max(q.h,World.terrainH(x,z)+.11),z];
+          const band=[-k,-k/2,0,k/2,k].map(t=>contour(q.x-dz*t,q.z+dx*t));
+          q.contour=true;
+          if(osm===28876993)q.edges=[band[0],band[4]];
+          if(prev)for(let j=0;j<4;j++)
+            surfaceQuad(chunkAt(q.x,q.z).asph,prev[j],prev[j+1],band[j+1],band[j],RC.W,6);
+          prev=band;
+          return;
+        }
         if(prev)surfaceQuad(chunkAt(q.x,q.z).asph,prev[0],prev[1],row[1],row[0],RC.W,6);
         prev=row;
       });
+  }
+  function trail(points,anchorH,name,osm){
+    const curve=new THREE.CatmullRomCurve3(points),steps=Math.ceil(curve.getLength()/1.7),rows=[];
+    for(let i=0;i<=steps;i++){
+      const {x,z}=curve.getPointAt(i/steps),blend=smooth(0,7,i);
+      rows.push({x,z,w:3.2+1.8*(1-blend),h:lerp(anchorH,World.terrainH(x,z)+.095,blend)});
+    }
+    // Вдоль берега подсыпаем полотно выше неровностей и ограничиваем
+    // уклон с обеих сторон, не меняя точку стыка с улицей.
+    for(let i=5;i<steps;i++){
+      const p=rows[i],a=rows[i-1],b=rows[i+1],dx=b.x-a.x,dz=b.z-a.z;
+      const k=p.w/Math.hypot(dx,dz);
+      for(const t of [-k,k])p.h=Math.max(p.h,World.terrainH(p.x-dz*t,p.z+dx*t)+.06);
+    }
+    const fill=(p,q)=>{p.h=Math.max(p.h,q.h-.13*Math.hypot(p.x-q.x,p.z-q.z));};
+    for(let i=steps-1;i>0;i--)fill(rows[i],rows[i+1]);
+    for(let i=1;i<=steps;i++)fill(rows[i],rows[i-1]);
+    dirtRibbon(rows,name,osm);
+  }
+  // Солнечногорск. М-10, западная сторона, направление из Москвы.
+  function buildSolnechnogorsk(v){
+    const e=v.e,s=v.s0-42,entry=Places.at(e,s,-1,e.hw),f=World.edgeFrame(e,s);
+    const main=[
+      [56.1755414,36.9966845],[56.1754723,36.9964561],[56.1754722,36.9963279],[56.1754737,36.99615],
+      [56.1754767,36.9960228],[56.1754823,36.9957851],[56.1755043,36.9954824],[56.1755242,36.9951727],
+      [56.1755261,36.9951211],[56.1755267,36.9950725],[56.1755216,36.9950323],[56.1755137,36.9949814],
+      [56.1754935,36.9949001],[56.1754314,36.9946889],[56.1753309,36.9943546],[56.1751159,36.9936582],
+      [56.1749872,36.9932693],[56.1748822,36.9929448],[56.1747588,36.9925913],[56.1746913,36.9924134],
+      [56.1746462,36.9922978],[56.1745637,36.9921009],[56.1744846,36.9919244],[56.1744547,36.9918667],
+      [56.1744002,36.9918104],[56.1742695,36.9918192],[56.1742134,36.9918576],[56.1741357,36.9919343],
+      [56.1739304,36.9921803],[56.1734538,36.9927744]
+    ];
+    const access=[
+      [56.1744846,36.9919244],[56.174457,36.9916829],[56.1744615,36.9915273],[56.1745164,36.9913838],
+      [56.1745821,36.9913087],[56.174942,36.9909198],[56.1752939,36.990445]
+    ];
+    const field=[
+      [56.1752939,36.990445],[56.175317,36.990374],[56.1752939,36.9902976],[56.1746235,36.9887982],
+      [56.1745757,36.988754],[56.1745204,36.9887097],[56.1744868,36.9885944],[56.1744864,36.9885282],
+      [56.1744856,36.9884156],[56.1744988,36.9883181],[56.1745391,36.9882001],[56.1746309,36.9880486],
+      [56.1748668,36.9876596],[56.1764905,36.9851222]
+    ];
+    // Направление Красной улицы по западной проезжей части М-10.
+    const angle=Math.atan2((36.9966845-36.9912031)*61950,(56.1789832-56.1755414)*111320);
+    const c=Math.cos(angle),sn=Math.sin(angle),scale=.32;
+    const project=([lat,lon])=>{
+      const n=(lat-main[0][0])*111320*scale,x=(lon-main[0][1])*61950*scale;
+      const u=n*c-x*sn,d=x*c+n*sn;
+      return new THREE.Vector3(entry.x+u*f.tx+d*f.rx,0,entry.z+u*f.tz+d*f.rz);
+    };
+    function pave(coords,name,id){
+      const pts=coords.map(project),rows=[];
+      for(let i=1;i<pts.length;i++){
+        const a=pts[i-1],b=pts[i],steps=Math.ceil(a.distanceTo(b)/1.8);
+        for(let j=i===1?0:1;j<=steps;j++){
+          const {x,z}=a.clone().lerp(b,j/steps),dist=Math.hypot(x-entry.x,z-entry.z);
+          const h=lerp(entry.p.y,World.terrainH(x,z)+.09,smooth(0,10,dist));
+          rows.push({x,z,h:h+(id===259715424 ? .018 : 0),w:3.4+2*(1-smooth(0,10,dist))});
+        }
+      }
+      pavedStreet(rows,name,id);
+      return rows.at(-1);
+    }
+    dirtJunction(e,s,-1,5.4);
+    pave(main,'Промышленная улица',28876993);
+    v.factoryRoads=[
+      [[56.1733735,36.9953669],[56.1734393,36.994007],[56.1736601,36.9937242],[56.1737005,36.9936771],[56.1739041,36.9934263],[56.1742786,36.992965],[56.1743323,36.9926056],[56.1745921,36.9923562]],
+      [[56.1736601,36.9937242],[56.1741794,36.9950621]],
+      [[56.1739041,36.9934263],[56.1744204,36.9947487],[56.1741794,36.9950621],[56.173977,36.9953254],[56.1735454,36.995776],[56.1733735,36.9953669]]
+    ].map(path=>path.map(project));
+    v.factoryGate=[[56.1745921,36.9923562],[56.1746462,36.9922978]].map(project);
+    v.streetLamps=main.filter((_,i)=>[5,15,21,28].includes(i)).map(point=>project(point));
+    const end=pave(access,'Проезд с Промышленной',259715424);
+    trail(field.map(project),end.h,'Солнечногорск · грунтовка',852152979);
+    v.industrial=[
+      {osm:88123654,corners:[
+      [56.1761097,36.9918806],[56.1762868,36.9922546],[56.17565,36.9932279],[56.1754729,36.992854]
+    ].map(project)},
+      {osm:250285041,corners:[
+      [56.1736446,36.9939106],[56.1735073,36.9940872],[56.1736582,36.9944658],[56.1737955,36.9942892]
+    ].map(project)},
+      {osm:250285042,corners:[
+      [56.1738609,36.9944423],[56.1741116,36.9950777],[56.1739614,36.9952689],[56.1737107,36.9946335]
+    ].map(project)},
+      {osm:1306105875,corners:[
+      [56.1737575,36.9938529],[56.1739231,36.993642],[56.1743681,36.9947702],[56.1742025,36.994981]
+    ].map(project)}
+    ];
   }
   function buildZavidovoFields(v){
     const e=v.e,s=v.s0+v.L+27,entry=Places.at(e,s,1,e.hw);
     const east=fieldProjection(e,s,entry,zavEast[0],.23);
     const west=fieldProjection(e,v.schoolEnd.s,v.schoolEnd,zavSchoolWest[0],.32);
-    function trail(points,anchorH,name,osm){
-      const curve=new THREE.CatmullRomCurve3(points),steps=Math.ceil(curve.getLength()/1.7),rows=[];
-      for(let i=0;i<=steps;i++){
-        const {x,z}=curve.getPointAt(i/steps),blend=smooth(0,7,i);
-        rows.push({x,z,w:3.2+1.8*(1-blend),h:lerp(anchorH,World.terrainH(x,z)+.095,blend)});
-      }
-      // Вдоль берега подсыпаем полотно выше неровностей и ограничиваем
-      // уклон с обеих сторон, не меняя точку стыка с улицей.
-      for(let i=5;i<steps;i++){
-        const p=rows[i],a=rows[i-1],b=rows[i+1],dx=b.x-a.x,dz=b.z-a.z;
-        const k=p.w/Math.hypot(dx,dz);
-        for(const t of [-k,k])p.h=Math.max(p.h,World.terrainH(p.x-dz*t,p.z+dx*t)+.06);
-      }
-      const fill=(p,q)=>{p.h=Math.max(p.h,q.h-.13*Math.hypot(p.x-q.x,p.z-q.z));};
-      for(let i=steps-1;i>0;i--)fill(rows[i],rows[i+1]);
-      for(let i=1;i<=steps;i++)fill(rows[i],rows[i-1]);
-      dirtRibbon(rows,name,osm);
-    }
     // Олимпийская соединяет Школьную с Новой. Закрепляем общие узлы
     // до интерполяции, чтобы разные масштабы не разрывали перекрёстки.
     const olympic=[[56.525289,36.5192515],[56.5254794,36.519167],[56.5257062,36.519097],[56.5267745,36.5186088],[56.5281136,36.5180537]].map(west);
@@ -6010,6 +6205,10 @@ const WorldGen = (() => {
     // Сельские объезды повторяют изгибы основной дороги за участками домов.
     for(const village of Places.villages){
       const {e,s0,L}=village;
+      if(village.name==='Солнечногорск'&&e.label==='М-10'){
+        buildSolnechnogorsk(village);
+        continue;
+      }
       if(village.zavidovo){
         buildZavidovoStreets(village);
         buildZavidovoFields(village);
