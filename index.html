@@ -3787,7 +3787,31 @@ const Places = (() => {
       [px, pz] = T(-1.0, -5.6); b.planks.box(px, y + 0.35, pz, 2.0, 0.1, 0.4, col('#9C7A55'), ry, {});
       Wd.addBox(x, z, 11.4, 8.4, ry, 'bld');
     }
-    function stopMosaic() {
+    function stopMosaic(fields) {
+      if(fields)return Tex.signs2.make('harvest',384,160,(g,w,h)=>{
+        g.fillStyle='#21678B';g.fillRect(0,0,w,h);
+        g.fillStyle='#F67738';g.beginPath();g.arc(151,82,62,0,7);g.fill();
+        for(let i=0;i<9;i++){
+          g.fillStyle=['#EAB543','#913F29','#E5D289','#3F755E'][i%4];
+          g.beginPath();g.moveTo(0,70+i*10);g.quadraticCurveTo(135,128+i*3,384,50+i*13);
+          g.lineTo(384,h);g.lineTo(0,h);g.fill();
+        }
+        for(const x of [45,262,318]){
+          g.save();g.translate(x,160);g.rotate(x===45?-.14:.24);
+          g.fillStyle='#F6DA83';g.fillRect(-2,-127,4,133);
+          for(let i=0;i<6;i++)for(const s of [-1,1]){
+            g.beginPath();g.ellipse(s*8,-63-i*13,5,13,s*.59,0,7);g.fill();
+          }
+          g.restore();
+        }
+        for(let y=0;y<h;y+=5)for(let x=0;x<w;x+=5){
+          g.fillStyle=(x*31+y*17)%19<8?'#FFF4DF1C':'#172C401E';g.fillRect(x,y,4,4);
+        }
+        g.fillStyle='#EFE8D854';
+        for(let x=0;x<w;x+=5)g.fillRect(x,0,1,h);
+        for(let y=0;y<h;y+=5)g.fillRect(0,y,w,1);
+      });
+
       return Tex.signs2.make('stopMosaic', 384, 160, (g,w,h) => {
         const rect=(color,...args)=>{g.fillStyle=color;g.fillRect(...args);};
         rect('#79b5bd',0,0,w,h);
@@ -3827,7 +3851,10 @@ const Places = (() => {
       patch(b.conc,T,y,-3.2,-3.8,3.2,1.8,5);
       box(0,0,1.4,4.32,2.38,.16,stone);
       box(0,0,1.31,4.1,.38,.04,dark);
-      panel(.57,1.29,3.84,1.6,stopMosaic());
+      panel(.57,1.29,3.84,1.6,stopMosaic(sg<0));
+      const [ax,az]=T(-.88,.805),[bx,bz]=T(1.16,-1.16);
+      ctx.G.waitingPerson(ax,y,az,ry,'coat',6,sg>0?12:19);
+      ctx.G.waitingPerson(bx,y,bz,ry+.34*sg,'bag',sg>0?7:15,21);
       obstacle(0,1,4.32,1);
       for(const side of [-1,1]){
         const u=side*2.08;
@@ -3970,9 +3997,25 @@ const Places = (() => {
       // свободное место у дороги на стороне sg около t
       const gap = (sg, t, need) => v.lots.every(l => l.sg !== sg || Math.abs(l.s - t) > l.pw / 2 + need);
       for (const sg of [1, -1]) {
-        let t = null;
-        for (const o of [0, 12, -12, 24, -24, 36, -36, 48, -48]) if (gap(sg, mid + o + sg * 15, 3.5)) { t = mid + o + sg * 15; break; }
-        if (t === null) t = sg > 0 ? v.s0 - 8 : s1 + 8;
+        // Последний участок может выходить за границу деревни. Проверяем всю площадку.
+        const preferred=mid+sg*15;
+        let t=null;
+        for(let step=0;step<=Math.ceil(v.L/2)+50 && t===null;step+=4){
+          for(const offset of (step?[step,-step]:[0])){
+            const at=preferred+offset;
+            if(at<e.trimA+12 || at>e.len-e.trimB-12 || !gap(sg,at,4))continue;
+            const q=P.at(e,at,sg,hw+5.6);
+            if(!ctx.G.offRoad(q.x,q.z,.5) || Wd.waterLevel(q.x,q.z)>-900)continue;
+            const T=F(q.x,q.z,q.ry);
+            let clear=true;
+            for(const u of [-2,0,2])for(const v of [-2.5,.44]){
+              const [x,z]=T(u,v);
+              if(Wd.collideCircle(x,z,1.86)||Wd.hitsBuilding(x,z,1.86)){clear=false;break;}
+            }
+            if(clear){t=at;break;}
+          }
+        }
+        if(t===null)continue;
         stopAt.set(sg,t);
         busStop(b, { ...P.at(e, t, sg, hw + 5.6), name:v.name }, sg);
       }
@@ -6662,19 +6705,122 @@ const WorldGen = (() => {
   }
 
   // ---------------- жизнь у трассы: торговцы у обочины, машина на аварийке ----------------
+  // Фигуры используют общую геометрию, в кадре остаются только ближайшие.
+  const roadsidePeople=[];
+  G.waitingPerson=(x,y,z,ry,kind,start,end)=>{
+    roadsidePeople.push({x,z,kind,start,end,pose:mat(x,y,z,0,ry)});
+  };
+  function buildRoadsidePeople(){
+    const groups=['bag','coat','seller'].map(kind=>{
+      const g=new Geo(),coat=col(kind==='bag'?'#457586':kind==='coat'?'#AE493B':'#537747');
+      const dark=col('#29303B'),skin=col('#CE9471'),hat=col(kind==='coat'?'#F3DDAC':'#40302B');
+      const seated=kind==='coat',hip=seated ? .48:.84;
+      for(const s of [-1,1]){
+        const x=s*.107,z=seated?-.35:s*.065;
+        g.box(x,0,z-.05,.145,.11,.26,dark);
+        g.box(x,.09,z,.14,hip-.05,.16,dark);
+        if(seated)g.box(x,hip,-.16,.17,.15,.5,dark);
+        g.box(s*.242,hip+.1,0,.115,.48,.16,coat);
+        g.box(s*.242,hip+.025,0,.087,.105,.12,skin);
+      }
+      g.cyl(0,hip,0,.238,.201,.575,9,coat);
+      g.cyl(0,hip+.57,0,.076,.077,.081,7,skin);
+      g.cyl(0,hip+.62,0,.1,.13,.216,9,skin);
+      g.cyl(0,hip+.76,0,.141,.113,.11,9,hat);
+      if(seated)g.cyl(0,hip+.55,0,.176,.126,.21,8,hat);
+      if(kind==='seller'){
+        g.box(0,hip-.21,-.222,.34,.69,.028,col('#E4D6BC'));
+        g.box(0,hip+.77,-.135,.19,.022,.14,hat);
+      }else{
+        const bx=seated ? .46:.3,by=seated ? .5:.35;
+        g.box(bx,by,0,.23,.37,.41,col('#EBDEB9'));
+        for(const s of [-1,1]){
+          g.box(bx,by+.36,s*.09,.024,.145,.022,dark);
+          g.box(bx,by,s*.09,.238,.37,.047,coat);
+          g.box(bx,by+.18+s*.084,0,.239,.041,.415,coat);
+        }
+        g.box(bx,by+.5,0,.024,.021,.2,dark);
+      }
+      const list=roadsidePeople.filter(p=>p.kind===kind);
+      const mesh=new THREE.InstancedMesh(g.build(),M.prop,Math.max(1,list.length));
+      mesh.name='roadside-'+kind;mesh.count=0;mesh.frustumCulled=false;
+      mesh.castShadow=!!Q.shadows;scene.add(mesh);
+      return {mesh,list};
+    });
+    let lastX=Infinity,lastZ=Infinity,lastHour=-1;
+    G.updateRoadsidePeople=(cam,time)=>{
+      const hour=Math.floor(time/60)%24;
+      if(lastHour===hour && (cam.x-lastX)**2+(cam.z-lastZ)**2<36)return;
+      lastHour=hour;lastX=cam.x;lastZ=cam.z;
+      for(const {mesh,list} of groups){
+        let n=0;
+        for(const p of list)if(hour>=p.start && hour<p.end && (cam.x-p.x)**2+(cam.z-p.z)**2<180*180)
+          mesh.setMatrixAt(n++,p.pose);
+        mesh.count=n;mesh.instanceMatrix.needsUpdate=true;
+      }
+    };
+  }
   const VEND = [['МЁД', '#E0A526'], ['ГРИБЫ', '#7A5A30'], ['ЯБЛОКИ', '#B8322A'], ['КАРТОШКА', '#8A7A40'], ['РАКИ', '#C8452E'], ['САЖЕНЦЫ', '#2E6B45'], ['РЫБА КОПЧЁНАЯ', '#2F5D9E'], ['ДРОВА', '#5A3A24'], ['ЯЙЦА · МОЛОКО', '#6E8A3A'], ['ЧЕРНИКА', '#3A3F7A']];
   function vendorStand(ch, x, y, z, fx, fz, tx, tz, item, rng) {
     // (fx,fz) — лицом к дороге, (tx,tz) — вдоль дороги
     const P = (u, v) => [x + tx * u + fx * v, z + tz * u + fz * v], ry = Math.atan2(tx, tz), wood = col('#8C6A45'), c = col(item[1]);
     { const [qx, qz] = P(0, 0); ch.prop.box(qx, y + 0.78, qz, 0.95, 0.07, 2.4, wood, ry); for (const [u, v] of [[-1.05, -0.4], [1.05, -0.4], [-1.05, 0.4], [1.05, 0.4]]) { const [lx, lz] = P(u, v); ch.prop.box(lx, y, lz, 0.07, 0.78, 0.07, wood); } World.addBox(qx, qz, 1.0, 2.4, ry, 'stand'); }
-    // товар: банки, ящики, мешки — цвет по товару
-    for (let k = 0; k < 6; k++) { const [qx, qz] = P(-0.9 + k * 0.36, (rng() - 0.5) * 0.4); if (item[0] === 'МЁД' || item[0] === 'ЧЕРНИКА') ch.prop.cyl(qx, y + 0.85, qz, 0.09, 0.09, 0.24, 8, k % 2 ? c : mulc(c, 0.8)); else ch.prop.box(qx, y + 0.85, qz, 0.3, 0.18, 0.28, k % 2 ? c : mulc(c, 0.85), ry); }
-    for (let k = 0; k < 3; k++) { const [qx, qz] = P(-0.8 + k * 0.8, 0.95); ch.prop.box(qx, y, qz, 0.5, 0.35, 0.4, col('#B08A5A'), ry + 0.1 * k); ch.prop.box(qx, y + 0.35, qz, 0.44, 0.06, 0.34, mulc(c, 0.9), ry); }
-    // зонт
-    { const [qx, qz] = P(0, 0.75); ch.prop.cyl(qx, y, qz, 0.03, 0.03, 2.3, 6, col('#ddd')); const cn = new THREE.ConeGeometry(1.5, 0.55, 8); cn.translate(0, 0.27, 0); ch.prop.add(cn, mat(qx, y + 2.05, qz), (rng() < 0.5 ? col('#D7263D') : col('#2F6FB5'))); }
+    const special=item[0]==='МЁД'||item[0]==='КАРТОШКА';
+    const box=(u,h,v,w,H,D,color)=>{
+      const [a,b]=P(u,v);ch.prop.box(a,y+h,b,D,H,w,color,ry);
+    };
+    const cylinder=(u,h,v,r,t,H,color)=>{
+      const [a,b]=P(u,v);ch.prop.cyl(a,y+h,b,r,t,H,9,color);
+    };
+    const cream=col('#F4E7C9'),canvas=col('#AB5139'),metal=col('#49473F');
+    const [a,b]=P(0,-.98);
+    G.waitingPerson(a,y,b,Math.atan2(-fx,-fz),'seller',8,19);
+    if(special){
+      World.addBox(x-fx*.45,z-fz*.45,2.23,2.81,ry,'stand');
+      // Навес над столом, не выступающий на проезжую часть.
+      for(const side of [-1,1])for(const v of [-1.52,.54])box(side*1.37,-.23,v,.07,2.56,.07,metal);
+      for(let i=-4;i<=4;i++){
+        const shade=i%2?cream:canvas;
+        box(i*.35,2.27,-.49,.351,.092,2.42,shade);
+        box(i*.35,2.07,.7,.351,.21,.055,shade);
+      }
+      box(0,.33,.43,2.36,.46,.07,wood);
+      box(0,.02,-1.56,2.77,.86,.06,wood);
+      if(item[0]==='МЁД'){
+        for(let i=-3;i<=3;i++)for(let j=0;j<2;j++){
+          const u=i*.30,v=.23-j*.43,h=.241+j*.105;
+          cylinder(u,.85,v,.108,.114,h,col((i+j)%2?'#D87910':'#F3AC1C'));
+          cylinder(u,.85+h,v,.115,.115,.036,col('#AD281F'));
+          box(u,.92,v+.106,.129,.102,.008,cream);
+        }
+      }else{
+        for(const u of [-.75,0,.75]){
+          box(u,.85,0,.68,.15,.63,wood);
+          for(let i=0;i<12;i++){
+            const [px,pz]=P(u+(i%4-1.5)*.147,(Math.floor(i/4)-1)*.17);
+            ch.prop.add(new THREE.IcosahedronGeometry(.093),mat(px,y+1.03+.03*Math.sin(i),pz,0,i),col(i%2?'#BD884A':'#DAAF72'));
+          }
+        }
+        for(const u of [-.88,-.3,.32,.9]){
+          cylinder(u,0,.98,.22,.27,.46,cream);
+          cylinder(u,.46,.98,.27,.069,.23,cream);
+          cylinder(u,.69,.98,.065,.11,.1,wood);
+        }
+      }
+    }
+    if(special){
+      // Сохранить расположение остальных точек на карте при смене оформления.
+      for(let i=0;i<7;i++)rng();
+    }else{
+      // товар: банки, ящики, мешки — цвет по товару
+      for (let k = 0; k < 6; k++) { const [qx, qz] = P(-0.9 + k * 0.36, (rng() - 0.5) * 0.4); if (item[0] === 'МЁД' || item[0] === 'ЧЕРНИКА') ch.prop.cyl(qx, y + 0.85, qz, 0.09, 0.09, 0.24, 8, k % 2 ? c : mulc(c, 0.8)); else ch.prop.box(qx, y + 0.85, qz, 0.3, 0.18, 0.28, k % 2 ? c : mulc(c, 0.85), ry); }
+      for (let k = 0; k < 3; k++) { const [qx, qz] = P(-0.8 + k * 0.8, 0.95); ch.prop.box(qx, y, qz, 0.5, 0.35, 0.4, col('#B08A5A'), ry + 0.1 * k); ch.prop.box(qx, y + 0.35, qz, 0.44, 0.06, 0.34, mulc(c, 0.9), ry); }
+      // зонт
+      { const [qx, qz] = P(0, 0.75); ch.prop.cyl(qx, y, qz, 0.03, 0.03, 2.3, 6, col('#ddd')); const cn = new THREE.ConeGeometry(1.5, 0.55, 8); cn.translate(0, 0.27, 0); ch.prop.add(cn, mat(qx, y + 2.05, qz), (rng() < 0.5 ? col('#D7263D') : col('#2F6FB5'))); }
+    }
     // табличка «от руки»
     const uv = Tex.signs.make('vend_' + item[0], 256, 96, (g, w, h) => { g.fillStyle = '#E8D7AE'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8A6A3A'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = '#2A1A0A'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, item[0], w - 26, 52, 800, 'Manrope'); g.fillText(item[0], w / 2, h / 2 + 3); });
-    { const [qx, qz] = P(-1.9, -0.9); ch.prop.box(qx, y, qz, 0.07, 1.1, 0.07, wood); signQuad(ch, qx + fx * 0.05, y + 1.0, qz + fz * 0.05, fx, fz, 1.5, 0.56, uv); }
+    { const [qx, qz] = P(-1.9, special?1.26:-.9); ch.prop.box(qx, y, qz, 0.07, 1.1, 0.07, wood); signQuad(ch, qx + fx * 0.05, y + 1.0, qz + fz * 0.05, fx, fz, 1.5, 0.56, uv); }
     // машина продавца рядом
     { const [qx, qz] = P(4.2, 0.6); World.parked.push({ x: qx, z: qz, y: y + 0.02, h: Math.atan2(-tx, -tz) + (rng() < 0.5 ? 0 : Math.PI), type: rng() < 0.5 ? 'niva' : 'lada' }); World.addBox(qx, qz, 1.8, 4.3, ry, 'car'); }
   }
@@ -8621,6 +8767,7 @@ const WorldGen = (() => {
     buildSignals(); buildTrafficSigns(); buildWorks();
     for(const e of World.edges) if(!e.ring && (e.kind==='road'||e.kind==='hw')) bendRails(e);
     buildBreakdowns();
+    buildRoadsidePeople();
     await tick(0.82, 'Высаживаем леса');
     makeImpostors(renderer); G.uLod.value = Q.treeLod || 200;
     buildTrees();
@@ -15636,6 +15783,7 @@ const Main = (() => {
     WorldGen.updateDetail(dt);
     WorldGen.updateCrew?.(run?dt:0,camera.position);
     WorldGen.updateHazards(run?dt:0,camera.position);
+    WorldGen.updateRoadsidePeople(camera.position,S.time);
     WorldGen.uTime.value = t / 1000;
     sigAcc += dt; if (sigAcc > 0.25) { sigAcc = 0; WorldGen.updateSignals(); }
     Grass.update(camera, t / 1000, Sky.light);
