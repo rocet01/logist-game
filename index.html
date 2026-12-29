@@ -3495,7 +3495,12 @@ const Places = (() => {
       for (const rp of REAL_PLACES) { const d = Math.hypot(rp.x - c.x, rp.z - c.z); if (d < bd && !usedReal.has(rp.name)) { bd = d; name = rp.name; } }
       if (name) usedReal.add(name); else name = NAMES[ni++ % NAMES.length];
       const v = { kind: 'village', e, s0, L, lots, name, x: c.x, z: c.z, r: L / 2 + 55 };
-      if (churchSide) { const ch = at(e, mid, churchSide, hw + 38); v.church = { x: ch.x, z: ch.z, ry: ch.ry, y: ch.p.y - 0.12 }; addCircle(ch.x, ch.z, 36, ch.p.y - 0.12, 'v'); }
+      if(name==='Завидово' && e.label==='М-10'){
+        // Речная улица, восточная сторона М-10. Освобождаем участок храмового комплекса.
+        v.zavidovo=true;
+        v.lots=lots.filter(l=>l.sg<0 || Math.abs(l.s-s0-78)>35);
+      }
+      if (churchSide && !v.zavidovo) { const ch = at(e, mid, churchSide, hw + 38); v.church = { x: ch.x, z: ch.z, ry: ch.ry, y: ch.p.y - 0.12 }; addCircle(ch.x, ch.z, 36, ch.p.y - 0.12, 'v'); }
       for (let t = s0 - 15; t <= s0 + L + 15; t += 22) { const p = W.pointOnEdge(e, t); addCircle(p.x, p.z, hw + 56, p.y - 0.12, 'v'); }
       P.sites.push(v); P.villages.push(v);
       return v;
@@ -3848,9 +3853,90 @@ const Places = (() => {
       for (const s of [-1, 1]) { b.prop.box(x + rx * s * 1.5, y - 0.3, z + rz * s * 1.5, 0.1, 2.85, 0.1, col('#7a8086')); Wd.addCircle(x + rx * s * 1.5, z + rz * s * 1.5, 0.25, 'pole'); }
       ctx.signQuad({ sign: b.sign, prop: b.prop }, x, y + 1.6, z, fx, fz, 3.6, 0.9, uv);
     }
+    function zavidovo(b,v){
+      const q=P.at(v.e,v.s0+78,1,v.e.hw+19),T=F(q.x,q.z,q.ry);
+      const y=Wd.terrainH(q.x,q.z)+.42,white=col('#FFF2DA'),green=col('#276756'),gold=col('#DDAE45');
+      // Начало координат — отдельно стоящая колокольня 637313805.
+      const churches=[
+        [56.5296362,36.531384,1.08,true], // 283588787
+        [56.529893,36.5309053,.86,false] // 283588835
+      ];
+      const [x,z]=T(0,0);
+      v.ensemble={x,z,name:'Храмы Завидова'};
+      const stone=col('#A49C90'),bronze=col('#42534A');
+      const box=(u,h,d,w,H,l,c)=>{const [a,bz]=T(u,d);b.prop.box(a,y+h,bz,w,H,l,c,q.ry);};
+      box(0,-1.03,14.5,34,1,45,stone);
+      patch(b.conc,T,y,-17,-8,17,37,9,col('#DAD3C7'));
+      for(let i=0;i<3;i++)box(0,-.94,-8.55-i*.92,5,.84-i*.12,1.1,stone);
+      patch(b.conc,T,y-.44,-2,-16,2,-11,6);
+      // Узел 4940198281. Условная фигура солдата на гранитном постаменте.
+      const [mx,mz]=T(6,-11);
+      const granite=col('#594D48');
+      box(6,-1.2,-11,5,1,4,stone);
+      box(6,-.2,-11,3.8,.28,3,granite);
+      box(6,.08,-11,1.74,1.6,1.54,granite);
+      box(6,1.68,-11,1.96,.18,1.76,stone);
+      const oval=(u,h,d,w,H,l,c=bronze)=>{
+        const [a,bz]=T(6+u,-11+d);
+        b.prop.add(new THREE.SphereGeometry(1,10,7),mat(a,y+h,bz,0,q.ry,0,w,H,l),c);
+      };
+      for(const side of [-1,1]){
+        oval(side*.22,2.58,side*.08,.18,.75,.19);
+        oval(side*.22,1.98,side*.08-.1,.2,.14,.33);
+        oval(side*.55,3.81,0,.16,.63,.18);
+      }
+      b.prop.cyl(mx,y+2.86,mz,.6,.39,.84,10,bronze);
+      oval(0,4,0,.53,.7,.36);oval(0,4.97,-.05,.29,.38,.29);
+      oval(0,5.2,-.03,.38,.25,.37);oval(0,5.13,-.09,.41,.05,.41);
+      const plaque=Tex.signs.make('zavMemorial',192,64,g=>{
+        g.fillStyle='#352F2C';g.fillRect(0,0,192,64);g.fillStyle='#FFE3A2';
+        g.font='bold 31px Arial';g.textAlign='center';g.fillText('1941–1945',96,43);
+      });
+      const [ax,az]=T(6,-11.79);
+      ctx.signQuad({sign:b.sign,prop:b.prop},ax,y+.74,az,-q.nx,-q.nz,1.5,.5,plaque);
+      Wd.addBox(mx,mz,5,4,q.ry,'bld');
+      for(const side of [-1,1]){
+        for(const d of [2,15,29]){
+          const [tx,tz]=T(side*20,d);
+          P.trees.push({kind:'birch',x:tx,z:tz,s:.94});
+        }
+      }
+      for(const [lat,lon,size,big] of churches){
+        const east=(lon-36.5302787)*61300,south=(56.5296026-lat)*111320;
+        const [cx,cz]=T(.44*(-.31*east-.95*south),.44*(.95*east-.31*south));
+        ctx.church(b,cx,y,cz,q.ry+Math.PI,size,green,big,true);
+      }
+      box(0,-.45,0,8.6,1.3,8.6,col('#9E9486'));
+      for(let i=0;i<3;i++){
+        const h=.85+6.4*i,r=3.6-.52*i;
+        for(const side of [-1,1])for(const end of [-1,1])
+          box(side*(r-.57),h,end*(r-.57),1.14,5.9,1.14,white);
+        if(!i)box(0,h,0,2*r-.32,5.9,2*r-.32,col('#E5C499'));
+        for(const k of [-1,1]){
+          box(0,h+4.75,k*(r-.5),2*r,1.15,1,white);
+          box(k*(r-.5),h+4.75,0,1,1.15,2*r,white);
+        }
+        box(0,h+5.9,0,2*r+.63,.35,2*r+.63,white);
+        box(0,h+6.25,0,2*r+.8,.15,2*r+.8,green);
+        if(i){
+          b.shiny.cyl(x,y+h+2.4,z,1.02,.46,1.5,12,col('#967342'));
+          box(0,h+3.9,0,.17,1.5,.17,col('#544732'));
+        }
+      }
+      for(const side of [-1,1]){
+        box(side*1.55,.8,-3.6,.45,4.6,.32,white);
+        box(side*3.53,2.3,0,.15,2.85,1.54,col('#4D524F'));
+      }
+      box(0,.8,-3.5,2.3,3.8,.15,col('#523B2E'));
+      box(0,4.65,-3.64,3.7,.35,.43,white);
+      b.roof.add(new THREE.ConeGeometry(3.97,5.7,8),mat(x,y+22.9,z,0,q.ry,0),green);
+      ctx.dome(b,x,y+25.35,z,1.09,gold);
+      Wd.addBox(x,z,8.6,8.6,q.ry,'bld');
+    }
     function buildVillage(v) {
       const b = newB(), e = v.e, hw = e.hw, mid = v.s0 + v.L / 2, s1 = v.s0 + v.L;
       for (const lot of v.lots) { if (lot.shop) shopLot(b, lot); else izbaLot(b, lot, v); }
+      if(v.zavidovo)zavidovo(b,v);
       if (v.church) {
         const c = v.church;
         ctx.church(b, c.x, c.y, c.z, c.ry, 0.78, pick([col('#3E5F8C'), col('#3D6B50'), col('#C59A4B'), col('#2F3E5C')], R), R() < 0.5);
@@ -5266,6 +5352,18 @@ const WorldGen = (() => {
   function dirtJunction(e,s,side,mouth){
     (e.entries||=[]).push({s,side,mouth});
   }
+  // OSM 255435309 и 125456266. Широта и расстояние к востоку от М-10
+  // в метрах по параллели. Расширяем полосу за домами в масштабе игры.
+  const zavProfile=[[56.5267476,394],[56.5282578,539],[56.5308995,674],[56.5318806,708],
+    [56.5328335,727],[56.5341048,745],[56.5353033,608],[56.5366264,488],[56.5383044,468]];
+  function zavOffset(t){
+    const lat=lerp(zavProfile[0][0],zavProfile[zavProfile.length-1][0],t);
+    for(let i=1;i<zavProfile.length;i++){
+      const [a,x]=zavProfile[i-1],[b,y]=zavProfile[i];
+      if(lat<=b)return (lerp(x,y,(lat-a)/(b-a))-394)*.083;
+    }
+    return 0;
+  }
   function buildTracks(){
     const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
     // OSM 1548944691 (grade5), первый узел общий с Деловой улицей.
@@ -5316,7 +5414,7 @@ const WorldGen = (() => {
       candidates: for(const [gap,depth] of [[43,60],[33,60],[60,60],[27,60],[27,69],[33,76],[43,86],[26,54]]){
         const start=s0-gap,finish=s0+L+gap;
         if(start<e.trimA+10 || finish>e.len-e.trimB-10)continue;
-        for(const side of [-1,1]){
+        for(const side of (village.zavidovo?[1]:[-1,1])){
           const path=[];
           const add=(s,d)=>{
             const q=W.edgeFrame(e,s),x=q.x+side*q.rx*(e.hw+d),z=q.z+side*q.rz*(e.hw+d);
@@ -5329,7 +5427,10 @@ const WorldGen = (() => {
           };
           for(let i=0;i<=16;i++)arc(start,i,1);
           const n=Math.ceil((finish-start-44)/3);
-          for(let i=1;i<n;i++)add(lerp(start+22,finish-22,i/n),depth+2*Math.sin(i/n*Math.PI*4));
+          for(let i=1;i<n;i++){
+            const t=i/n,offset=village.zavidovo?zavOffset(t)*smooth(.0,.12,t)*(1-smooth(.84,1,t)):2*Math.sin(t*Math.PI*4);
+            add(lerp(start+22,finish-22,t),depth+offset);
+          }
           for(let i=16;i>=0;i--)arc(finish,i,-1);
           for(let d=depth-24;d>=0;d-=2)add(finish,d);
           // Сглаживаем изломы при смещении трассы к внешнему краю деревни.
@@ -6881,7 +6982,7 @@ const WorldGen = (() => {
     b.shiny.box(x, y + s * 2.9, z, 0.7 * s, 0.1 * s, 0.1 * s, col('#C59A4B'));
   }
   // храм: четверик под вальмовой крышей, барабан с окнами и луковицей, апсида, трапезная, колокольня с шатром
-  function church(b, x, y, z, ry, s, domeCol, big) {
+  function church(b, x, y, z, ry, s, domeCol, big, detached=false) {
     const hv = Math.abs(Math.round(x * 7 + z * 13)) % 4;
     const wall = col(['#EDE8DE', '#E9D7A4', '#CFDCE6', '#EBCFC6'][hv]), trim = col('#FAF7F1'), base = col('#B9B3A7');
     const roofC = mulc(domeCol, 0.75), gold = col('#C9A04F'), glassC = col('#2B3842');
@@ -6923,6 +7024,14 @@ const WorldGen = (() => {
     boxL(0, 7.5, 7.6, 0.3, 5.4, 5.5, wall, { ao: 0.88 });
     { const [px, pz] = T(0, 7.5); RT.gable(px, Y(5.7), pz, 5.9 * s, 8.0 * s, 1.9 * s, roofC, ry + Math.PI / 2, wall); boxL(0, 7.5, 7.9, 5.5, 0.25, 5.8, trim); }
     for (const f of [1, 3]) for (const k of [-1, 1]) win(f === 1 ? 3.8 : -3.8, 7.5 + k * 1.4, f, 1.8, 0.9, 2.2);
+    if(detached){
+      boxL(0,10.32,1.9,.3,3.1,.12,col('#594337'));
+      for(const side of [-1,1])win(side*2.7,10.25,0,1.7,1,2);
+      boxL(0,10.85,3.8,3.5, .18,1.6,roofC);
+      for(const [u,v,w,d] of [[0,0,9.6,9.6],[0,7.5,7.6,5.5],[0,-5.9,6,2.4]])
+        World.addBox(...T(u,v),w*s,d*s,ry,'bld');
+      return;
+    }
     // колокольня: основание, звонница с проёмами, шатёр, главка
     const tz = 12.6;
     boxL(0, tz, 4.8, 0.3, 8.6, 4.8, wall, { ao: 0.85 }); boxL(0, tz, 5.2, 8.9, 0.4, 5.2, trim);
@@ -7881,7 +7990,7 @@ const WorldGen = (() => {
     buildLinearRoads();
     await tick(0.76, 'Ставим знаки и фонари');
     buildRoadside(); buildRoadsideGas(); roadLife();
-    Places.build({ chunkAt, newB: newCityBuilders, M, Q, scene, G, signQuad, streetLight, church, apartment });
+    Places.build({ chunkAt, newB: newCityBuilders, M, Q, scene, G, signQuad, streetLight, church, dome, apartment });
     buildSignals(); buildTrafficSigns();
     for(const e of World.edges) if(!e.ring && (e.kind==='road'||e.kind==='hw')) bendRails(e);
     await tick(0.82, 'Высаживаем леса');
@@ -12308,7 +12417,7 @@ const MapView = (() => {
       if (boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       boxes.push(box); textHalo(g, vl.name, s[0], s[1], size, '#5b6170', 700);
     }
-    if(v.scale>=.85) for(const site of MAP_SITES.concat(World.pads.filter(p=>p.address))){
+    if(v.scale>=.85) for(const site of MAP_SITES.concat(World.pads.filter(p=>p.address),Places.villages.filter(v=>v.ensemble).map(v=>v.ensemble))){
       const name=site.address||site.name;
       const [x,y]=toScreen(v,w,h,site.x,site.z);
       if(x<0||y<0||x>w||y>h)continue;
