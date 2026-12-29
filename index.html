@@ -3720,6 +3720,93 @@ const Places = (() => {
       Wd.addBox(x, z, w + 0.3, d + 0.3, ry, 'bld');
     }
     const FENCE_WOOD = ['#ffffff', '#C9B49A', '#9FB7A0', '#A9BCCB', '#83A06E', '#C7A57A'], FENCE_PROF = ['#4F7A5A', '#7A4B3A', '#4E6A8A', '#8A8F8F', '#6B5A4A'];
+    // Дрова и колодцы повторяются во многих дворах. По одному буферу на модель.
+    const yards=[];
+    function yardModel(name,range,build){
+      const geo=new Geo(), poses=[];
+      build(geo);
+      yards.push({name,range,poses,geo});
+      return (x,y,z,angle)=>poses.push({x,z,m:mat(x,y,z,0,angle)});
+    }
+    function finishYards(){
+      for(const a of yards){
+        a.mesh=new THREE.InstancedMesh(a.geo.build(),M.prop,Math.max(1,a.poses.length));
+        a.geo=null;
+        a.mesh.name='yard-'+a.name;a.mesh.count=0;a.mesh.frustumCulled=false;
+        a.mesh.castShadow=!!ctx.Q.shadows;a.mesh.receiveShadow=true;
+        ctx.scene.add(a.mesh);
+      }
+      P.updateYards=(x,z)=>{
+        for(const {mesh,poses,range} of yards){
+          let count=0;
+          for(const p of poses)if((x-p.x)**2+(z-p.z)**2<range*range)mesh.setMatrixAt(count++,p.m);
+          mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
+        }
+      };
+    }
+    const stack=yardModel('logs',105,g=>{
+      const bark=col('#68412B'),pine=col('#DBAE70'),post=col('#67513B');
+      for(const side of [-1,1])g.box(side*.702,-.09,0,.08,1.26,.52,post);
+      for(let j=0;j<6;j++)for(let i=0;i<7-(j%2);i++){
+        const x=(i-3+(j%2)*.5)*.181, h=.19+j*.157;
+        const r=.087+.007*Math.cos(9*i+5*j),front=-.37-hash2(i,j)*.075;
+        const pt=(k,scale,z)=>[x+Math.cos(k*Math.PI/3)*r*scale,h+Math.sin(k*Math.PI/3)*r*scale,z];
+        const cut=mulc(pine,.65+.37*hash2(i,j,71));
+        for(let k=0;k<6;k++){
+          const a=pt(k,1,front),b=pt(k+1,1,front);
+          g.quad(a,b,pt(k+1,1,.26),pt(k,1,.26),bark);
+          g.tri([x,h,front],b,a,cut);
+        }
+      }
+      g.box(0,1.1,-.03,1.61,.071,.94,col('#596361'));
+    });
+    const well=yardModel('well',195,g=>{
+      const oak=col('#785237'),cedar=col('#B4834C'),iron=col('#485052'),tin=col('#ADBCBC');
+      g.cyl(0,-.25,0,.715,.715,.34,12,col('#999285'));
+      for(let i=0;i<5;i++){
+        const c=i%2?oak:cedar;
+        for(const side of [-1,1]){
+          g.box(0,.08+i*.154,side*.535,1.46,.144,.147,c);
+          g.box(side*.535,.08+i*.154,0,.147,.144,1.46,c);
+        }
+      }
+      g.cyl(0,.46,0,.45,.45,.018,12,col('#182A2B'));
+      for(const s of [-1,1]){
+        g.box(0,.85,s*.52,1.36,.065,.29,cedar);
+        g.box(s*.59,.15,0,.115,1.98,.135,oak);
+      }
+      g.add(lying(.116,1.36),mat(0,1.52,0),cedar);
+      for(let i=-2;i<=2;i++)g.add(lying(.13,.034),mat(i*.038,1.52,0),oak);
+      g.cyl(0,.47,-.114,.014,.014,1.06,6,oak);
+      g.box(.735,1.23,0,.054,.31,.053,iron);
+      g.add(lying(.033,.21,7),mat(.84,1.24,0),iron);
+      g.cyl(-.265,.92,-.51,.107,.15,.255,10,tin);
+      g.cyl(-.265,1.175,-.51,.132,.132,.007,10,iron);
+      g.gable(0,2.04,0,1.87,1.68,.63,col('#33776C'),0,cedar);
+      g.box(0,2.628,0,1.92,.076,.095,iron);
+      for(const s of [-1,1])g.box(0,1.981,s*.814,1.88,.092,.071,col('#CEE5D9'));
+    });
+    const shedRoof=new THREE.BoxGeometry(3.48,.12,3.91),brace=new THREE.BoxGeometry(.093,1.77,.047);
+    function outbuilding(b,x,y,z,ry){
+      const T=F(x,z,ry),wood=col('#916D50'),dark=col('#473B33');
+      const rust=hash2(x,z,4),tilt=(rust-.5)*.065;
+      b.planks.box(x,y-.14,z,3,2.41,3.4,mulc(col('#A89882'),.74+rust*.31),ry,{colW:2.5,floorH:2.2,flat:true});
+      b.roof.add(shedRoof,mat(x,y+2.28,z,0,ry,tilt),rust<.38?col('#875541'):col('#6A7475'));
+      const box=(u,h,v,w,H,d,c)=>{const [px,pz]=T(u,v);b.prop.box(px,y+h,pz,w,H,d,c,ry);};
+      box(-.765,0,-1.73,1.27,2.02,.1,dark);
+      box(-.765,.04,-1.787,1.12,1.9,.045,wood);
+      for(const h of [.23,1.7])box(-.765,h,-1.83,1.12,.114,.05,dark);
+      const [dx,dz]=T(-.765,-1.83);
+      b.prop.add(brace,mat(dx,y+1,dz,0,ry,-.585),dark);
+      box(-.315,.96,-1.845,.066,.14,.046,col('#302E2A'));
+      box(.7,1.46,-1.735,.91,.49,.07,dark);
+      for(const side of [-1,1])box(.7+side*.201,1.508,-1.78,.35,.38,.025,col('#465961'));
+      Wd.addBox(x,z,3,3.4,ry,'bld');
+      const [wx,wz]=T(.72,-2.24);
+      box(.72,-.08,-2.18,1.32,1.17,.52,col('#754D33'));
+      stack(wx,y,wz,ry);
+      Wd.addBox(wx,wz,1.51,.84,ry,'fence');
+    }
     function izbaLot(b, lot, v) {
       const T = F(lot.x, lot.z, lot.ry), y = lot.y, ry = lot.ry;
       const w = 6.4 + R() * 1.8, d = 7 + R() * 2.2, PW = Math.min(lot.pw - 0.6, 24), front = -d / 2 - 3.2;
@@ -3764,9 +3851,18 @@ const Places = (() => {
         const [cx2, cz2] = T(-PW / 2 + 3.6, back - 2.2); b.prop.box(cx2, y + 2.4, cz2, 0.3, 1.3, 0.3, col('#5A5A5A'), ry);
         Wd.addBox(bx, bz, 3.4, 3.0, ry, 'bld');
       }
-      // сарай и поленница
-      { const [sx, sz] = T(hx + w / 2 + 2.6, d / 2 + 1.5); b.planks.box(sx, y - 0.1, sz, 3.0, 2.3, 3.4, col('#9C9384'), ry, { noTop: true, colW: 2.5, floorH: 2.2, flat: true }); b.roof.box(sx, y + 2.2, sz, 3.4, 0.12, 3.8, col('#7E8487'), ry); Wd.addBox(sx, sz, 3, 3.4, ry, 'bld');
-        const [wx, wz] = T(hx + w / 2 + 2.6, d / 2 - 0.9); b.prop.box(wx, y, wz, 2.6, 1.1, 0.7, col('#7B5A3C'), ry); }
+      // Справа от калитки оставляем проход к двери сарая.
+      const shedU=Math.min(hx+w/2+2.6,PW/2-1.94);
+      const [sx,sz]=T(shedU,d/2+1.86);
+      if(shedU-hx>w/2+1.55 && !Wd.collideCircle(sx,sz,1.58) && Wd.accessAt(sx,sz,2.8)===undefined)outbuilding(b,sx,y,sz,ry);
+      // Колодец ставим с противоположной стороны от входа, за линией палисадника.
+      if(hash2(lot.x,lot.z,47)<.32){
+        const [wx,wz]=T(-PW/2+1.69,front+4.15);
+        if(!Wd.collideCircle(wx,wz,1.37) && Wd.accessAt(wx,wz,1.37)===undefined){
+          well(wx,y,wz,ry);
+          Wd.addBox(wx,wz,1.46,1.46,ry,'bld');
+        }
+      }
       // деревья у дома
       if (R() < 0.45) { const [ax, az] = T(hx - w / 2 - 2.2, front + 1.6); P.trees.push({ kind: R() < 0.6 ? 'birch' : 'oak', x: ax, z: az, s: 0.75 + R() * 0.25 }); }
       for (let k = 0; k < 2; k++) if (R() < 0.6) { const [ax, az] = T(lerp(-PW / 2 + 1.2, PW / 2 - 1.2, R()), front + 1.0); P.trees.push({ kind: 'bush', x: ax, z: az, s: 0.5 + R() * 0.3 }); }
@@ -4054,16 +4150,55 @@ const Places = (() => {
       Wd.addCircle(x, z, 1.3, 'bld');
     }
     function tractor(b, x, y, z, ry) {
-      const T = F(x, z, ry), red = col('#B5332A');
-      let [px, pz] = T(0, -0.7); b.prop.box(px, y + 0.75, pz, 0.85, 0.85, 1.9, red, ry);
-      [px, pz] = T(0, 0.55); b.glass.box(px, y + 1.2, pz, 1.25, 1.45, 1.25, col('#93A9B6'), ry); b.prop.box(px, y + 2.65, pz, 1.4, 0.1, 1.4, col('#E8E6E0'), ry);
-      b.prop.box(px, y + 0.6, pz, 1.1, 0.6, 1.3, red, ry);
-      for (const s of [-1, 1]) {
-        [px, pz] = T(s * 0.92, 0.6); b.prop.add(lying(0.82, 0.48, 14), mat(px, y + 0.82, pz, 0, ry, 0), col('#252525'));
-        [px, pz] = T(s * 0.72, -1.25); b.prop.add(lying(0.46, 0.3, 12), mat(px, y + 0.46, pz, 0, ry, 0), col('#252525'));
+      const T=F(x,z,ry),g=b.prop;
+      const paint=col(hash2(x,z,35)<.72?'#286994':'#A5432F'),cream=col('#E3D6B6'),rubber=col('#222427'),iron=col('#393D40');
+      const box=(u,h,v,w,H,d,c)=>{const [px,pz]=T(u,v);g.box(px,y+h,pz,w,H,d,c,ry);};
+      const axle=(u,h,v,r,len,c)=>{
+        const [px,pz]=T(u,v);g.add(lying(r,len,16),mat(px,y+h,pz,0,ry),c);
+      };
+      axle(0,.515,-1.39,.105,1.57,iron);
+      axle(0,.845,.965,.186,1.91,iron);
+      box(0,.57,-.08,.79,.44,3.26,iron);
+      box(0,.98,-1.01,.923,.69,1.93,paint);
+      box(0,1.08,-1.986,.803,.526,.041,rubber);
+      for(let k=0;k<8;k++)box((k-3.5)*.096,1.1,-2.012,.029,.48,.02,iron);
+      box(0,.676,-2.01,1.28,.21,.234,iron);
+      box(0,1,.74,1.37,.55,1.55,paint);
+      box(0,1.5,.74,1.39,1.155,1.51,col('#28424C'));
+      box(0,2.65,.74,1.61,.138,1.73,cream);
+      for(const s of [-1,1]){
+        for(let k=0;k<8;k++)box(s*.465,1.254,-1.71+k*.078,.022,.234,.037,iron);
+        for(let k=0;k<2;k++)box(s*.72,.413+k*.285,-.16,.328,.05,.47,iron);
+        box(s*.599,.41,-.16,.053,.666,.4,paint);
+        box(s*.735,1.695,.285,.05,.049,.139,cream);
+        box(s*.69,1.49,.73,.064,.123,1.57,iron);
+        for(const v of [-.016,.49,1.49])box(s*.687,1.55,v,.063,1.104,.073,iron);
+        box(s*.95,1.771,.963,.597,.084,1.63,paint);
+        box(s*.97,1.612,1.762,.53,.19,.058,paint);
+        box(s*.97,1.66,1.802,.2,.09,.032,col('#AD261C'));
+        box(s*.81,2.41,-.035,.282,.039,.049,iron);
+        box(s*.956,2.18,-.041,.129,.262,.067,rubber);
+        box(s*.511,1.27,-1.91,.224,.208,.186,iron);
+        box(s*.511,1.309,-2.012,.153,.134,.022,cream);
+        for(const [v,r,w,a] of [[.965,.845,.494,.942],[-1.39,.515,.303,.78]]){
+          axle(s*a,r,v,r,w,rubber);
+          axle(s*(a+w/2),r,v,r*.581,.048,cream);
+          axle(s*(a+w/2+.042),r,v,r*.31,.084,paint);
+          for(let j=0;j<6;j++){
+            const a0=j*Math.PI/3;
+            axle(s*(a+w/2+.031),r+.426*r*Math.cos(a0),v+.426*r*Math.sin(a0),r*.052,.013,iron);
+          }
+          for(let j=0;j<16;j++){
+            const angle=j*Math.PI/8;
+            const [px,pz]=T(s*a,v+Math.sin(angle)*r);
+            g.add(new THREE.BoxGeometry(w*1.035,.076,r*.158).rotateX(angle),mat(px,y+r+Math.cos(angle)*r,pz,0,ry),iron);
+          }
+        }
       }
-      [px, pz] = T(0.3, -0.4); b.prop.cyl(px, y + 1.6, pz, 0.06, 0.06, 1.2, 6, col('#333'));
-      Wd.addBox(x, z, 2.2, 3.6, ry, 'bld');
+      const [px,pz]=T(.329,-.65);
+      g.cyl(px,y+1.64,pz,.057,.057,1.235,8,rubber);
+      g.cyl(px,y+1.91,pz,.094,.094,.534,8,iron);
+      Wd.addBox(x,z,2.5,3.96,ry,'bld');
     }
     function cow(b, x, y, z, ry) {
       const T = F(x, z, ry), t = R(), body = t < 0.45 ? col('#2A2622') : t < 0.75 ? col('#E9E5DC') : col('#8A5634'), patchC = t < 0.45 ? col('#F2F0EA') : col('#2A2622');
@@ -4082,7 +4217,13 @@ const Places = (() => {
       { const [hx, hz] = T(32, Z + 102); for (const [u, v2] of [[-10, -4.5], [0, -4.5], [10, -4.5], [-10, 4.5], [0, 4.5], [10, 4.5]]) { const [px, pz] = T(32 + u, Z + 102 + v2); b.prop.box(px, y, pz, 0.3, 5.2, 0.3, col('#6C7378')); }
         b.roof.gable(hx, y + 5.2, hz, 22, 10.5, 1.0, col('#8C9396'), ry, col('#8C9396'));
         b.prop.box(hx, y, hz, 19.5, 3.4, 8, col('#C9B26B'), ry, { ao: 0.8 }); Wd.addBox(hx, hz, 21, 9.5, ry, 'bld'); }
-      { const [tx, tz] = T(10, Z + 46); tractor(b, tx, y, tz, ry + 0.5); }
+      // Стоянка сбоку от въезда во двор, вне пути грузовика.
+      for(const [u,v] of [[14,35],[-13,36],[22,48],[10,46]]){
+        const [tx,tz]=T(u,Z+v);
+        if(Wd.collideCircle(tx,tz,2.6)||Wd.accessAt(tx,tz,2.6)!==undefined)continue;
+        tractor(b,tx,y+.09,tz,ry+.5);
+        break;
+      }
       for (let k = 0; k < 7; k++) { const [px, pz] = T(-26 + (k % 4) * 1.6, Z + 40 + Math.floor(k / 4) * 1.6); b.prop.add(lying(0.72, 1.2, 12), mat(px, y + 0.72 + (k > 3 ? 0 : 0), pz, 0, ry + 0.2, 0), col('#C6B06C')); }
       Wd.addBox(...T(-24, Z + 41), 7, 4, ry, 'fence');
       // пастбище с коровами
@@ -4333,7 +4474,7 @@ const Places = (() => {
       else if (s.kind === 'cafe') buildCafe(s);
       else if (s.kind === 'dps') buildDps(s);
     }
-    buildAds(); buildLines(); buildHay();
+    buildAds(); buildLines(); buildHay(); finishYards();
   };
   return P;
 })();
@@ -8780,6 +8921,7 @@ const WorldGen = (() => {
   let lastLod = 0, visX = 1e9, visZ = 1e9, chunkArr = null;
   G.updateVisibility = function (cx, cz, dist, force) {
     if (!force && Math.abs(G.uLod.value - lastLod) < 5 && (cx - visX) * (cx - visX) + (cz - visZ) * (cz - visZ) < 100) return;
+    Places.updateYards(cx,cz);
     lastLod = G.uLod.value; visX = cx; visZ = cz;
     if (!chunkArr) chunkArr = [...chunks.values()];
     const r = dist + CH * 0.75, r2 = r * r;
