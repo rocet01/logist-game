@@ -22,13 +22,24 @@
    }
  }
  // Проверяем покрытие и свободную ось улиц Завидова, включая общие узлы.
- const streets=[125458690,300655556,680561985,680561984,1489706034,125456275,585510788].map(osm=>
+ const streets=[125458690,300655556,680561985,680561984,1489706034,125456275,585510788,125456271,125456272].map(osm=>
    World.tracks.find(t=>t.osm===osm).rows);
- const clear=streets.every(rows=>rows.every(q=>
+ const tracks=[255435309,680561927,283588780,503749675].map(osm=>
+   World.tracks.find(t=>t.osm===osm).rows);
+ const fields=tracks.every(rows=>rows.every((q,i)=>{
+   const prev=rows[i-1];
+   if(World.isWater(q.x,q.z,-.5)||World.collideCircle(q.x,q.z,3.1))return false;
+   if(i>2 && World.unpavedHeight(q.x,q.z)===undefined)return false;
+   return !prev||Math.abs(q.h-prev.h)<.18*Math.hypot(q.x-prev.x,q.z-prev.z);
+ }));
+ const clear=fields&&streets.every(rows=>rows.every(q=>
    !World.collideCircle(q.x,q.z,3.25)&&World.groundAt(q.x,q.z).surf==='road'));
- const [school,,,,extension,festival,club]=streets;
+ const [school,,,,extension,festival,club,nova,olympic]=streets;
  const meets=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<.01 && Math.abs(a.h-b.h)<.06;
- const joined=meets(school.at(-1),extension[0]) && meets(extension.at(-1),club[0]) &&
+ const joined=meets(school.at(-1),extension[0]) && extension.some(q=>meets(q,club[0])) &&
+   meets(extension.at(-1),olympic.at(-1)) && meets(extension.at(-1),tracks[1][0]) &&
+   nova.some(q=>meets(q,olympic[0])) && nova.some(q=>meets(q,tracks[2][0])) &&
+   meets(nova.at(-1),tracks[3][0]) &&
    meets(club.at(-1),festival.at(-1)) && streets.slice(2,4).every(rows=>[rows[0],rows.at(-1)].every(q=>
    streets.slice(0,2).some(line=>line.some(p=>Math.hypot(p.x-q.x,p.z-q.z)<.01))));
  return {clear,joined,road,spot,total:cafes.length,blocked,gasBlocked,onPad,gas:World.pads.filter(p=>p.roadside).length,atlas:[Tex.signs.y+Tex.signs.rowH,Tex.signs.h]}

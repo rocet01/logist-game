@@ -3137,6 +3137,11 @@ const World = (() => {
     }
     return h;
   };
+  // Пыль, колея и тряска прицепа только на грунтовом покрытии.
+  W.unpavedHeight=(x,z)=>{
+    const surface={},h=W.dirtAt(x,z,0,surface);
+    return surface.paved?undefined:h;
+  };
   W.accessAt = function(x,z,margin=0,skipDirt=false) {
     if(!skipDirt){const dirt=W.dirtAt(x,z,margin);if(dirt!==undefined)return dirt;}
     const p=servicePadAt(x,z,margin);
@@ -5792,9 +5797,9 @@ const WorldGen = (() => {
     }
     return true;
   }
-  function dirtRibbon(rows,name){
+  function dirtRibbon(rows,name,osm=null){
     rows[0].first=true;rows[rows.length-1].last=true;
-    World.registerTrack(rows,name);
+    World.registerTrack(rows,name,osm);
     const colors=['#D2C2A4','#AC9476','#CCB797','#AC9476','#D2C2A4'].map(col);
     const rng=mulberry32(hash2(Math.round(rows[0].x),Math.round(rows[0].z),72)*1e9);
     let prev,dist=0,nextPit=10+rng()*11;
@@ -5816,7 +5821,7 @@ const WorldGen = (() => {
         }
         dist=next;
         for(const j of [0,5]){
-          const drop=q=>[q[0],q[1]-.65,q[2]];
+          const drop=q=>[q[0],osm?Math.min(q[1]-.65,World.terrainH(q[0],q[2])-.25):q[1]-.65,q[2]];
           const A=j?prev[j]:row[j],B=j?row[j]:prev[j];
           g.quad(A,B,drop(B),drop(A),colors[1],[0,0,1,0,1,1,0,1]);
         }
@@ -5827,17 +5832,109 @@ const WorldGen = (() => {
   function dirtJunction(e,s,side,mouth){
     (e.entries||=[]).push({s,side,mouth});
   }
-  // OSM 255435309 и 125456266. Широта и расстояние к востоку от М-10
-  // в метрах по параллели. Расширяем полосу за домами в масштабе игры.
-  const zavProfile=[[56.5267476,394],[56.5282578,539],[56.5308995,674],[56.5318806,708],
-    [56.5328335,727],[56.5341048,745],[56.5353033,608],[56.5366264,488],[56.5383044,468]];
-  function zavOffset(t){
-    const lat=lerp(zavProfile[0][0],zavProfile[zavProfile.length-1][0],t);
-    for(let i=1;i<zavProfile.length;i++){
-      const [a,x]=zavProfile[i-1],[b,y]=zavProfile[i];
-      if(lat<=b)return (lerp(x,y,(lat-a)/(b-a))-394)*.083;
+  // OSM. Восточный въезд с М-10 и полевая дорога через короткую
+  // связку 680561939 вместо северного крюка между теми же узлами.
+  const zavEast=[
+      [56.5376554,36.5230432],[56.537685,36.5231901],[56.5377517,36.5235209],[56.5379026,36.5245735],
+      [56.5379255,36.5246656],[56.5380589,36.5252012],[56.5382749,36.526022],[56.5385257,36.526683],
+      [56.5382122,36.5272333],[56.5381,36.5278774],[56.5379899,36.5281034],[56.5378716,36.5282804],
+      [56.5378051,36.5287136],[56.5378593,36.5290382],[56.5379159,36.5291114],[56.5379851,36.5291478],
+      [56.5380835,36.5291832],[56.5381587,36.5294752],[56.5382542,36.529718],[56.5383044,36.5301654],
+      [56.5380303,36.5306363],[56.5374448,36.5312376],[56.5371374,36.5314184],[56.5366264,36.5314862],
+      [56.5363232,36.5317951],[56.5360739,36.5326614],[56.5356253,36.5336258],[56.5353033,36.5342209],
+      [56.535079,36.5349103],[56.5348339,36.5358859],[56.5344891,36.5366468],[56.5341048,36.5371591],
+      [56.5337288,36.5374605],[56.5333861,36.5375433],[56.5331305,36.5374906],[56.5328335,36.5376262],
+      [56.5326902,36.5377844],[56.5325274,36.5378559],[56.5322789,36.5378934],[56.5318806,36.5378719],
+      [56.53161,36.5379916],[56.5314188,36.5381875],[56.5312256,36.5381536],[56.5308995,36.537905],
+      [56.5305817,36.5377806],[56.5299312,36.5377493],[56.5298005,36.537743],[56.5282578,36.5372787],
+      [56.5273405,36.5370129],[56.5268622,36.5367257],[56.5267997,36.5364015],[56.5267476,36.5357925]
+  ];
+  const zavSchoolWest=[
+      [56.5289269,36.5242391],[56.5288644,36.5237661],[56.5287545,36.5229336],[56.5286613,36.5222284],
+      [56.5286153,36.521858],[56.5284738,36.5207179],[56.5284327,36.5203869],[56.5281136,36.5180537]
+  ];
+  const zavWest=[
+      [56.5281136,36.5180537],[56.5279891,36.5174013],[56.5273441,36.5144241]
+  ];
+  // Вдали от села используем одну локальную систему координат:
+  // повороты трассы не должны изгибать дороги в полях.
+  function fieldProjection(e,s,anchor,[lat,lon],scale){
+    const f=World.edgeFrame(e,s),angle=Math.atan2(.0003261*61300,.0005509*111320);
+    const c=Math.cos(angle),sn=Math.sin(angle);
+    return ([a,b])=>{
+      const north=(a-lat)*111320*scale,east=(b-lon)*61300*scale;
+      const u=north*c-east*sn,d=east*c+north*sn;
+      return new THREE.Vector3(anchor.x+u*f.tx+d*f.rx,0,anchor.z+u*f.tz+d*f.rz);
+    };
+  }
+  function pavedStreet(rows,name,osm){
+      rows[0].first=true;rows.at(-1).last=true;
+      World.registerTrack(rows,name,osm,true);
+      let prev;
+      rows.forEach((q,i)=>{
+        const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)];
+        const dx=b.x-a.x,dz=b.z-a.z,k=q.w/Math.hypot(dx,dz);
+        // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
+        const cap=(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
+        const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
+        if(prev)surfaceQuad(chunkAt(q.x,q.z).asph,prev[0],prev[1],row[1],row[0],RC.W,6);
+        prev=row;
+      });
+  }
+  function buildZavidovoFields(v){
+    const e=v.e,s=v.s0+v.L+27,entry=Places.at(e,s,1,e.hw);
+    const east=fieldProjection(e,s,entry,zavEast[0],.23);
+    const west=fieldProjection(e,v.schoolEnd.s,v.schoolEnd,zavSchoolWest[0],.32);
+    function trail(points,anchorH,name,osm){
+      const curve=new THREE.CatmullRomCurve3(points),steps=Math.ceil(curve.getLength()/1.7),rows=[];
+      for(let i=0;i<=steps;i++){
+        const {x,z}=curve.getPointAt(i/steps),blend=smooth(0,7,i);
+        rows.push({x,z,w:3.2+1.8*(1-blend),h:lerp(anchorH,World.terrainH(x,z)+.095,blend)});
+      }
+      // Вдоль берега подсыпаем полотно выше неровностей и ограничиваем
+      // уклон с обеих сторон, не меняя точку стыка с улицей.
+      for(let i=5;i<steps;i++){
+        const p=rows[i],a=rows[i-1],b=rows[i+1],dx=b.x-a.x,dz=b.z-a.z;
+        const k=p.w/Math.hypot(dx,dz);
+        for(const t of [-k,k])p.h=Math.max(p.h,World.terrainH(p.x-dz*t,p.z+dx*t)+.06);
+      }
+      const fill=(p,q)=>{p.h=Math.max(p.h,q.h-.13*Math.hypot(p.x-q.x,p.z-q.z));};
+      for(let i=steps-1;i>0;i--)fill(rows[i],rows[i+1]);
+      for(let i=1;i<=steps;i++)fill(rows[i],rows[i-1]);
+      dirtRibbon(rows,name,osm);
     }
-    return 0;
+    // Олимпийская соединяет Школьную с Новой. Закрепляем общие узлы
+    // до интерполяции, чтобы разные масштабы не разрывали перекрёстки.
+    const olympic=[[56.525289,36.5192515],[56.5254794,36.519167],[56.5257062,36.519097],[56.5267745,36.5186088],[56.5281136,36.5180537]].map(west);
+    const nova=[[56.5263321,36.529616],[56.5263113,36.5294889],[56.5261698,36.528123],[56.525819,36.5248563],[56.525758,36.52416],[56.5256943,36.5237679],[56.5255749,36.5225991],[56.5254291,36.5216751],[56.5253224,36.5207341],[56.5252849,36.5196149],[56.525289,36.5192515],[56.5253403,36.5186529],[56.5253772,36.5184605],[56.525386,36.5178417],[56.5253664,36.5175505]];
+    const south=v.s0-38,turn=Places.at(e,south,-1,e.hw);
+    const start=new THREE.Vector3(turn.x,0,turn.z),joint=olympic[0];
+    const raw=nova.map(west),delta=start.clone().sub(raw[0]);
+    const line=raw.map((p,i)=>p.clone().addScaledVector(delta,i>=10?0:1-p.distanceTo(raw[0])/joint.distanceTo(raw[0])));
+    function street(points,name,osm){
+      const rows=[];
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],b=points[i],steps=Math.ceil(a.distanceTo(b)/2);
+        for(let j=i===1?0:1;j<=steps;j++){
+          const q=a.clone().lerp(b,j/steps),d=q.distanceTo(start);
+          const h=World.terrainH(q.x,q.z)+.085;
+          rows.push({x:q.x,z:q.z,h:lerp(turn.p.y,h,smooth(0,9,d)),w:3.3+2*(1-smooth(0,8,d))});
+        }
+      }
+      pavedStreet(rows,name,osm);
+    }
+    dirtJunction(e,south,-1,5.3);
+    street(line,'Новая улица',125456271);
+    street(olympic,'Олимпийская улица',125456272);
+    const branch=[[56.5256943,36.5237679],[56.5253943,36.5237555],[56.5251596,36.5237773],[56.5247867,36.5235586],[56.5244317,36.5232423],[56.5242687,36.5231275]].map(fieldProjection(e,v.schoolEnd.s,line[5],nova[5],.32));
+    const far=[[56.5253664,36.5175505],[56.5252409,36.5166611],[56.5252937,36.5165271],[56.5255423,36.5162643],[56.5256204,36.5159786],[56.5256944,36.5156514],[56.5257121,36.5154529],[56.525705,36.5152128],[56.5257059,36.5149992]].map(west);
+    for(const [points,name,id] of [[branch,'От Новой на юг',283588780],[far,'За Новой',503749675]]){
+      trail(points,World.terrainH(points[0].x,points[0].z)+.085,name,id);
+    }
+    dirtJunction(e,s,1,5);
+    trail(zavEast.map(east),entry.p.y,'Завидово · восточная грунтовка',255435309);
+    const end=west(zavSchoolWest.at(-1));
+    trail(zavWest.map(west),World.terrainH(end.x,end.z)+.085,'Завидово · от Олимпийской',680561927);
   }
   function buildZavidovoStreets(v){
     const e=v.e;
@@ -5852,19 +5949,18 @@ const WorldGen = (() => {
           rows.push({x:q.x,z:q.z,h:h+(osm===680561985||osm===680561984||osm===585510788 ? .018 : 0),w:3.3+2*(1-smooth(0,8,d))});
         }
       }
+      if(osm===1489706034){
+        v.schoolEnd={...rows.at(-1),s:points.at(-1).s};
+        const west=fieldProjection(e,v.schoolEnd.s,v.schoolEnd,zavSchoolWest[0],.32);
+        const line=new THREE.CatmullRomCurve3(zavSchoolWest.map(west));
+        const steps=Math.ceil(line.getLength()/2);
+        for(let j=1;j<=steps;j++){
+          const {x,z}=line.getPointAt(j/steps);
+          rows.push({x,z,h:World.terrainH(x,z)+.085,w:3.3});
+        }
+      }
       if(points[0].d<.01)dirtJunction(e,points[0].s,-1,5.3);
-      rows[0].first=true;rows.at(-1).last=true;
-      World.registerTrack(rows,name,osm,true);
-      let prev;
-      rows.forEach((q,i)=>{
-        const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)];
-        const dx=b.x-a.x,dz=b.z-a.z,k=q.w/Math.hypot(dx,dz);
-        // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
-        const cap=(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
-        const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
-        if(prev)surfaceQuad(chunkAt(q.x,q.z).asph,prev[0],prev[1],row[1],row[0],RC.W,6);
-        prev=row;
-      });
+      pavedStreet(rows,name,osm);
     }
   }
   function buildTracks(){
@@ -5914,11 +6010,15 @@ const WorldGen = (() => {
     // Сельские объезды повторяют изгибы основной дороги за участками домов.
     for(const village of Places.villages){
       const {e,s0,L}=village;
-      if(village.streets)buildZavidovoStreets(village);
+      if(village.zavidovo){
+        buildZavidovoStreets(village);
+        buildZavidovoFields(village);
+        continue;
+      }
       candidates: for(const [gap,depth] of [[43,60],[33,60],[60,60],[27,60],[27,69],[33,76],[43,86],[26,54]]){
         const start=s0-gap,finish=s0+L+gap;
         if(start<e.trimA+10 || finish>e.len-e.trimB-10)continue;
-        for(const side of (village.zavidovo?[1]:[-1,1])){
+        for(const side of [-1,1]){
           const path=[];
           const add=(s,d)=>{
             const q=W.edgeFrame(e,s),x=q.x+side*q.rx*(e.hw+d),z=q.z+side*q.rz*(e.hw+d);
@@ -5932,7 +6032,7 @@ const WorldGen = (() => {
           for(let i=0;i<=16;i++)arc(start,i,1);
           const n=Math.ceil((finish-start-44)/3);
           for(let i=1;i<n;i++){
-            const t=i/n,offset=village.zavidovo?zavOffset(t)*smooth(.0,.12,t)*(1-smooth(.84,1,t)):2*Math.sin(t*Math.PI*4);
+            const t=i/n,offset=2*Math.sin(t*Math.PI*4);
             add(lerp(start+22,finish-22,t),depth+offset);
           }
           for(let i=16;i>=0;i--)arc(finish,i,-1);
@@ -10368,7 +10468,7 @@ const Vehicle = (() => {
       // Профиль закреплён на местности, частота толчков зависит от скорости.
       const intensity=g.surf==='dirt'?1:g.surf==='ground' ? .84 : g.surf==='shoulder' ? .48 : 0;
       // Полуприцеп может ещё оставаться на другом покрытии.
-      this.trailerDirt=this.trailer && World.dirtAt(this.tx,this.tz)!==undefined;
+      this.trailerDirt=this.trailer && World.unpavedHeight(this.tx,this.tz)!==undefined;
       const ride=intensity*smooth(0,9,Math.abs(this.v));
       const wave=(x,z)=>Math.sin(x*1.7+z*.83)*.56+Math.sin(z*3.8-x*2.1)*.3+Math.sin(x*5.1+z*4.4)*.14;
       const front=wave(this.x+f0.x*m.wb,this.z+f0.z*m.wb),rear=wave(this.x,this.z);
@@ -12643,7 +12743,7 @@ const GroundFX=(()=>{
             const h=trailer?t.th:t.h;
             for(const side of [-1,1]){
               const x=(trailer?t.tx:t.x)+side*Math.cos(h),z=(trailer?t.tz:t.z)-side*Math.sin(h);
-              const y=World.dirtAt(x,z);
+              const y=World.unpavedHeight(x,z);
               if(y!==undefined)emit(x,y,z,h,side,t.v,false);
             }
           }
@@ -12715,7 +12815,7 @@ const TirePrints=(()=>{
     let a=points[k];
     const span=a?Math.hypot(x-a.x,z-a.z):0;
     if(a&&span<step)return;
-    const y=World.dirtAt(x,z);
+    const y=World.unpavedHeight(x,z);
     if(y===undefined||World.pitAt(x,z)){points[k]=null;return;}
     const dx=Math.cos(h)*width,dz=-Math.sin(h)*width;
     const b={x,z,l:[x-dx,y+.014,z-dz],r:[x+dx,y+.014,z+dz]};
