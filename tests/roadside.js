@@ -21,12 +21,15 @@
      if(truck.circles().some(c=>World.collideCircle(c.x,c.z,c.r))){gasBlocked.push(pd.id);break}
    }
  }
- // Проверяем покрытие и свободную ось четырёх улиц, включая общие узлы.
- const streets=[125458690,300655556,680561985,680561984].map(osm=>
+ // Проверяем покрытие и свободную ось улиц Завидова, включая общие узлы.
+ const streets=[125458690,300655556,680561985,680561984,1489706034,125456275,585510788].map(osm=>
    World.tracks.find(t=>t.osm===osm).rows);
  const clear=streets.every(rows=>rows.every(q=>
-   !World.collideCircle(q.x,q.z,1.6)&&World.groundAt(q.x,q.z).surf==='road'));
- const joined=streets.slice(2).every(rows=>[rows[0],rows.at(-1)].every(q=>
+   !World.collideCircle(q.x,q.z,3.25)&&World.groundAt(q.x,q.z).surf==='road'));
+ const [school,,,,extension,festival,club]=streets;
+ const meets=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<.01 && Math.abs(a.h-b.h)<.06;
+ const joined=meets(school.at(-1),extension[0]) && meets(extension.at(-1),club[0]) &&
+   meets(club.at(-1),festival.at(-1)) && streets.slice(2,4).every(rows=>[rows[0],rows.at(-1)].every(q=>
    streets.slice(0,2).some(line=>line.some(p=>Math.hypot(p.x-q.x,p.z-q.z)<.01))));
  return {clear,joined,road,spot,total:cafes.length,blocked,gasBlocked,onPad,gas:World.pads.filter(p=>p.roadside).length,atlas:[Tex.signs.y+Tex.signs.rowH,Tex.signs.h]}
 }

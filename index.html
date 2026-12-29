@@ -3593,14 +3593,27 @@ const Places = (() => {
         [125458690,'Школьная улица',[[56.529505,36.5277428],[56.5294796,36.5275891],[56.5294586,36.5274619],school,[56.5292868,36.5264197],[56.5291744,36.5257384],[56.5291535,36.5256118]]],
         [300655556,'Проезд у Харчевни',[[56.5300559,36.5274167],[56.5300269,36.5272377],drive,[56.5297154,36.5253174]]],
         [680561985,'Проезд к Школьной',[drive,school]],
-        [680561984,'Западный проезд',[[56.5291535,36.5256118],[56.5297154,36.5253174]]]
+        [680561984,'Западный проезд',[[56.5291535,36.5256118],[56.5297154,36.5253174]]],
+        [1489706034,'Школьная улица',[[56.5291535,36.5256118],[56.5290475,36.5249694],[56.5289269,36.5242391]]],
+        [125456275,'Фестивальная улица',[[56.5308838,36.5269223],[56.5308616,36.5267642],[56.5306538,36.5252833]]],
+        [585510788,'Проезд у дома культуры',[
+          [56.5289269,36.5242391],[56.529463,36.5240421],[56.5295846,36.5240107],[56.5296562,36.5240214],
+          [56.529695,36.5240512],[56.5297302,36.5241342],[56.5298312,36.5244812],[56.5298887,36.5246685],
+          [56.5299309,36.5248325],[56.5299897,36.525139],[56.5300167,36.5253455],[56.5300437,36.5254328],
+          [56.5300859,36.5254945],[56.5301258,36.5255137],[56.5301916,36.5255158],[56.5306538,36.5252833]
+        ]]
       ].map(([osm,name,points])=>({osm,name,points:points.map(pt=>local(...pt))}));
+      zav.club={osm:255435334,...local(56.529752475,36.525068625)};
+      // Оставляем место для крыльца между проездами на изгибе игровой М-10.
+      zav.club.d+=5;
+      zav.club.s-=2;
       // Центры корпусов по OSM. Угловой дом 166 разбит на два крыла.
       zav.houses=[
         [503747803,56.52984505,36.52701165,7.5,17],
         [283588836,56.5297001,36.526418,23,10],
         [283588836,56.529552,36.526198,6,17],
-        [1454399341,56.52968695,36.52609445,14,13]
+        [1454399341,56.52968695,36.52609445,14,13],
+        [1485272080,56.5299913,36.52451325,6.5,8]
       ].map(([osm,lat,lon,w,depth])=>({osm,...local(lat,lon),w,depth}));
       const {s,d}=local(lat,lon),e=zav.e,sg=-1,q=at(e,s,sg,Math.max(e.hw+18,d));
       zav.cafeS=s;
@@ -4049,7 +4062,46 @@ const Places = (() => {
       for (const s of [-1, 1]) { b.prop.box(x + rx * s * 1.5, y - 0.3, z + rz * s * 1.5, 0.1, 2.85, 0.1, col('#7a8086')); Wd.addCircle(x + rx * s * 1.5, z + rz * s * 1.5, 0.25, 'pole'); }
       ctx.signQuad({ sign: b.sign, prop: b.prop }, x, y + 1.6, z, fx, fz, 3.6, 0.9, uv);
     }
+    function cultureHouse(b,v){
+      const a=P.at(v.e,v.club.s,-1,v.e.hw+v.club.d),T=F(a.x,a.z,a.ry);
+      const y=Wd.terrainH(a.x,a.z),cream=col('#F6E5C4'),red=col('#823D31'),slate=col('#404B50');
+      const box=(u,h,d,w,H,D,c,g=b.prop)=>{
+        const [x,z]=T(u,d);
+        g.box(x,y+h,z,w,H,D,c,a.ry);
+      };
+      box(0,-2,0,24,2.6,12,slate);
+      box(0,.6,0,24,6.3,12,col('#D79870'),b.brick);
+      box(0,6.9,0,24.7,.42,12.7,cream);
+      box(0,7.32,0,25,.26,13,slate);
+      Wd.addBox(a.x,a.z,24,12,a.ry,'bld');
+      for(const side of [-1,1]){
+        for(let i=-3;i<=3;i++){
+          if(side===-1&&Math.abs(i)<2)continue;
+          const u=i*3.37;
+          box(u,1.65,side*6,2.42,4.15,.35,cream);
+          box(u,1.8,side*6.2,2.12,3.85,.09,slate,b.glass);
+          box(u,1.8,side*6.26,.1,3.85,.06,cream);
+          box(u,4.48,side*6.26,2.12,.1,.06,cream);
+        }
+      }
+      for(let i=0;i<3;i++)box(0,.2*i,-7.95+i*.32,10,.2,3.9-i*.64,slate);
+      for(const u of [-2.2,0,2.2]){
+        box(u,.6,-6.1,2,3,.22,red);
+        box(u,1.45,-6.24,1.65,1.9,.08,slate,b.glass);
+        box(u,.6,-6.3,.09,3,.06,cream);
+      }
+      for(const u of [-4.35,4.35]){
+        box(u,.6,-8.4,.52,3.5,.52,cream);
+        Wd.addCircle(...T(u,-8.4),.36,'pole');
+      }
+      box(0,4.1,-7.6,10.6,.42,3.7,cream);
+      box(0,4.52,-7.6,10.6,1.46,3.7,red);
+      const uv=textSign('zavClub',384,64,'#823D31','#FFF4D0',[['ДОМ КУЛЬТУРЫ',42,32]]);
+      const [x,z]=T(0,-9.5);
+      signBoard(b,x,y+4.58,z,-a.nx,-a.nz,9.5,1.32,uv,0);
+    }
     function zavidovo(b,v){
+      cultureHouse(b,v);
       for(const {s,d,w,depth} of v.houses){
         const a=P.at(v.e,s,-1,v.e.hw+d);
         izba(b,F(a.x,a.z,a.ry),0,0,Wd.terrainH(a.x,a.z),a.ry,w,depth);
@@ -5797,7 +5849,7 @@ const WorldGen = (() => {
           const s=lerp(a.s,b.s,j/n),d=lerp(a.d,b.d,j/n);
           const q=Places.at(e,s,-1,e.hw+d);
           const h=lerp(q.p.y,World.terrainH(q.x,q.z)+.085,smooth(0,9,d));
-          rows.push({x:q.x,z:q.z,h:h+(osm===680561985||osm===680561984 ? .018 : 0),w:3.3+2*(1-smooth(0,8,d))});
+          rows.push({x:q.x,z:q.z,h:h+(osm===680561985||osm===680561984||osm===585510788 ? .018 : 0),w:3.3+2*(1-smooth(0,8,d))});
         }
       }
       if(points[0].d<.01)dirtJunction(e,points[0].s,-1,5.3);
@@ -5807,7 +5859,9 @@ const WorldGen = (() => {
       rows.forEach((q,i)=>{
         const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)];
         const dx=b.x-a.x,dz=b.z-a.z,k=q.w/Math.hypot(dx,dz);
-        const row=[-k,k].map(t=>[q.x-dz*t,q.h,q.z+dx*t]);
+        // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
+        const cap=(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
+        const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
         if(prev)surfaceQuad(chunkAt(q.x,q.z).asph,prev[0],prev[1],row[1],row[0],RC.W,6);
         prev=row;
       });
