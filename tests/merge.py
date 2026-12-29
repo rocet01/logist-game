@@ -66,4 +66,10 @@ with sync_playwright() as pw:
             assert change >= 23 and passed and right and gap > 15, result
         else:
             assert change == -1 and not passed and gap < 0, result
+    flow = page.evaluate(Path(__file__).with_name("flow.js").read_text())
+    print(flow)
+    assert flow["counts"] == [7, 21, 16, 21, 7]
+    assert flow["retained"] and flow["low"] < 21 < flow["high"] <= 26
+    assert flow["morning"] > flow["evening"] + .1
+    assert flow["nightTrucks"] > flow["dayTrucks"] + .1
     browser.close()

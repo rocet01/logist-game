@@ -10968,7 +10968,22 @@ const Traffic = (() => {
     }
     return null;
   }
-  function trySpawn(px, pz, minD, maxD, target) {
+  // Игровые минуты идут непрерывно, в том числе после сна и смены суток.
+  function trafficFlow(minutes,x,z){
+    const hour=minutes/60%24;
+    const morning=smooth(6,7.5,hour)*(1-smooth(9,11,hour));
+    const evening=smooth(15.5,17,hour)*(1-smooth(19,21,hour));
+    const night=1-smooth(4.5,7,hour)+smooth(20,23.5,hour);
+    const {city,d}=World.nearestCity(x,z);
+    const radius=city.id==='msk'?MSK_R:city.R;
+    const urban=1-smooth(radius+80,radius+700,d);
+    const rush=(morning+evening)*urban;
+    // В плотном режиме оставляем запас до предела InstancedMesh в часы пик.
+    const base=Math.min(T.scale,1.45);
+    const density=base*(1-night*lerp(.36,.57,urban)) + rush*(T.scale>=1.45 ? .15:base*.32);
+    return {city,night,commute:(morning-evening)*urban,want:Math.round(maxCars*Math.min(1.6,density))};
+  }
+  function trySpawn(px, pz, minD, maxD, target, flow) {
     let e, sEdge;
     if (target) {
       e = target.e; sEdge = target.at;
@@ -10980,7 +10995,14 @@ const Traffic = (() => {
       e = sg.e; sEdge = e.cum[sg.i];
     }
     if (e.kind === 'drive') return null;
-    const dir = target ? target.dir * (Math.random() < .62 ? -1 : 1) : Math.random() < .5 ? 1 : -1;
+    let forward=target ? (target.dir>0 ? .38:.62) : .5;
+    // На радиальных подъездах утром чаще едут к центру, вечером — из города.
+    if(flow.commute && !e.ring){
+      const p=World.pointOnEdge(e,sEdge),dx=flow.city.x-p.x,dz=flow.city.z-p.z;
+      const radial=(dx*p.tx+dz*p.tz)/Math.max(120,Math.hypot(dx,dz));
+      forward+=.25*radial*flow.commute;
+    }
+    const dir=Math.random()<forward?1:-1;
     const lane = Math.floor(Math.random() * e.lanes.length);
     const s = dir > 0 ? sEdge : e.len - sEdge;
     if(e.works&&dir>0&&lane===1&&s>e.works-170&&s<e.works+65)return null;
@@ -10994,6 +11016,9 @@ const Traffic = (() => {
     }
     let r = Math.random(), type = 'sedan';
     for (const [t, w] of SPAWN) { r -= w; if (r <= 0) { type = t; break; } }
+    // Ночью на трассах реже встречаются легковые, доля дальнобойщиков растёт.
+    if(e.kind==='hw' && flow.night && Math.random()<.30*flow.night)
+      type=Math.random()<.75?'semi':'lorry';
     if (BIG[type] && e.kind === 'street') type = 'van';   // длинные машины по городским улицам не ездят — не помещаются в повороты
     car.type = type; car.color = pick(TYPES[type].pal);
     car.vmax = speedFor(e, p.x, p.z) * (type === 'semi' || type === 'lorry' || type === 'bus' ? 0.82 : 0.88 + Math.random() * 0.22);
@@ -11056,7 +11081,7 @@ const Traffic = (() => {
     return true;
   }
 
-  T.update = function (dt, player) {
+  T.update = function (dt, player, minutes=720) {
     const px = player.x, pz = player.z;
     for (let i = T.cars.length - 1; i >= 0; i--) {
       const c = T.cars[i], d = Math.hypot(c.x - px, c.z - pz);
@@ -11064,8 +11089,8 @@ const Traffic = (() => {
       if (d > 720 || (d > 490 && (c.x-px)*player.forward.x + (c.z-pz)*player.forward.z < -400) || (c.stuckT > 25 && d > 140)) T.cars.splice(i, 1);   // застрявшие вдали — убираем, без вечных пробок
     }
     let tries = 0;
-    const want = Math.round(maxCars * (T.scale || 1));
-    if (T.cars.length > want) { let far = 0, fd = -1; T.cars.forEach((c, i) => { const d = Math.hypot(c.x - px, c.z - pz); if (d > fd) { fd = d; far = i; } }); if (fd > 250) T.cars.splice(far, 1); }
+    // При падении спроса уже созданные машины уезжают за границу симуляции сами.
+    const flow=trafficFlow(minutes,px,pz),want=flow.want;
     // На старте заполняем ближний участок, в движении добавляем машины только вдали.
     if (T.cars.length < want) {
       const road = World.roadAt(px,pz,20), pf = player.forward;
@@ -11075,7 +11100,7 @@ const Traffic = (() => {
         const near = !warm && T.cars.length < Math.ceil(want * .4);
         const target = follow && (tries <= 3 || Math.random() < .56)
           ? ahead(road,pf,near ? 85 + Math.random()*215 : 335 + Math.random()*255) : null;
-        const car = trySpawn(px,pz,near ? 75 : 300,620,target);
+        const car = trySpawn(px,pz,near ? 75 : 300,620,target,flow);
         if (car) T.cars.push(car);
       }
     }
@@ -14257,7 +14282,7 @@ const UI = (() => {
       ${row('Штрафы', 'Камеры скорости и штраф за ДТП', seg('fines', [[true, 'Вкл'], [false, 'Выкл']]))}
       ${row('Усталость водителя', 'Без отдыха глаза слипаются. Спать — на АЗС, складе, у кафе и мотелей', seg('fatigue', [[true, 'Вкл'], [false, 'Выкл']]))}
       ${row('Расход топлива', 'Сколько солярки уходит на 100 км', seg('fuelUse', [[0.6, 'Экономный'], [1, 'Обычный'], [1.4, 'Реальный']]))}
-      ${row('Трафик', 'Сколько машин на дорогах', seg('traffic', [['low', 'Мало'], ['normal', 'Обычно'], ['high', 'Много']]))}
+      ${row('Трафик', 'В часы пик машин больше, ночью меньше', seg('traffic', [['low', 'Мало'], ['normal', 'Обычно'], ['high', 'Много']]))}
       ${row('Погода', 'Дождь делает дорогу скользкой', seg('weather', [['auto', 'Меняется'], ['clear', 'Всегда ясно']]))}
       <h3 class="set-h">Управление</h3>
       ${row('Коробка передач', touch ? 'В ручном режиме нажимайте «−» и «+» над педалями. Сцепление автоматическое. Камера в меню «Ещё».' : 'Ручная: передачи переключаете сами (' + keyName(Main.keysOf('shiftUp')[0]) + ' / ' + keyName(Main.keysOf('shiftDown')[0]) + '), сцепление автоматическое', seg('gearbox', [['auto', 'Автомат'], ['manual', 'Ручная']]))}
@@ -15413,7 +15438,7 @@ const Main = (() => {
       GroundFX.update(truck,dt,evs);
       TirePrints.update(truck,dt);
       if (S.lesson) driveLesson(inp);
-      const hits = Traffic.update(dt, truck);
+      const hits = Traffic.update(dt, truck, S.time);
       const road=World.roadAt(truck.x,truck.z,12);
       const approaching=World.workApproach(road)&&road.side>0&&road.s<road.e.works-24&&
         road.tx*truck.forward.x+road.tz*truck.forward.z>0;
@@ -15482,7 +15507,7 @@ const Main = (() => {
       if (S.waypoint && Game.lastCity === S.waypoint && World.inCity(truck.x, truck.z)) { UI.toast('Вы прибыли в г. ' + CITY[S.waypoint].name, 'good', '📍'); S.waypoint = null; routeAcc = 99; }
       S.pos = { x: truck.x, z: truck.z, h: truck.h };
     } else if (!playing) {
-      Traffic.update(dt, truck);
+      Traffic.update(dt, truck, S.time);
     }
     applySettings();
     // погода: дождь, мокрый асфальт, капли и дворники
