@@ -10587,7 +10587,7 @@ const Traffic = (() => {
       }
     }else{
       for (const s of [-1, 1]) {
-        head.add(roundedBox(o.lw || 0.36, 0.13, 0.08, 0.04, 1), mat(s * hx, hy, -frE + 0.02), col('#FFF6DA'));
+        if(!o.roundLights)head.add(roundedBox(o.lw || 0.36, 0.13, 0.08, 0.04, 1), mat(s * hx, hy, -frE + 0.02), col('#FFF6DA'));
         head.add(roundedBox(0.1, 0.05, 0.06, 0.02, 1), mat(s * (o.W / 2 - 0.12), hy - 0.1, -frE + 0.03), col('#FFB347'));
         tail.add(roundedBox(o.tlw || 0.32, 0.14, 0.07, 0.03, 1), mat(s * (o.W / 2 - (o.tailIn || 0.26)), ty, -rrE - 0.02), col('#FF2020'));
       }
@@ -10679,6 +10679,106 @@ const Traffic = (() => {
       } });
     // ЛиАЗ — городской автобус: окна с простенками, три двери справа, полоса, маршрутное табло, «рога» зеркал
     const rod = (d, a, c, r, cl) => { const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2], L = Math.hypot(dx, dy, dz), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)); d.add(new THREE.CylinderGeometry(r, r, L, 6), new THREE.Matrix4().compose(new THREE.Vector3((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2), q, new THREE.Vector3(1, 1, 1)), cl); };
+    // Табличка под стеклом. Штрихи входят в общий буфер модели.
+    function routeCard(d,text,x,y,z,step){
+      const letters={'1':[2,6,2,2,7],'2':[7,1,7,4,7],'7':[7,1,2,2,2],
+        'В':[6,5,6,5,6],'О':[7,5,5,5,7],'К':[5,5,6,5,5],'З':[7,1,3,1,7],
+        'А':[2,5,7,5,5],'Л':[3,5,5,5,5],'Ц':[5,5,5,7,1],'Е':[7,4,6,4,7],
+        'Н':[5,5,7,5,5],'Т':[7,2,2,2,2],'Р':[7,5,7,4,4]};
+      const dir=Math.sign(z),w=(text.length*4+1)*step;
+      d.box(x,y-step*3.5,z,w,step*7,.012,col('#FFF5CD'));
+      [...text].forEach((letter,i)=>letters[letter]?.forEach((row,j)=>{
+        for(let bit=0;bit<3;bit++)if(row&(4>>bit)){
+          const a=x+dir*((4*i+bit+1)*step-w/2),b=y+(2.5-j)*step,c=z+dir*.008;
+          d.quad([a,b,c],[a,b-step,c],[a+dir*step,b-step,c],[a+dir*step,b,c],
+            col(i<2?'#A02514':'#191D24'));
+        }
+      }));
+    }
+    const win=(a,b,lo,hi)=>[[a,lo],[a,hi],[b,hi],[b,lo]];
+    makeType('paz',{W:2.49,Ltot:7.1,r:.47,bot:.55,yb:1.45,yr:2.94,tumble:.025,taper:.013,
+      tw:.28,wheels:[1.62,-1.98],dual:true,big:true,roundLights:true,grille:false,
+      lightY:.97,tailY:1.08,tlw:.21,bevel:.105,pal:['#F0E6C8','#E4D7B8','#F7F2DD'],
+      top:[[-3.43,.55],[-3.43,2.62],[-3.13,2.87,[-3.43,2.87]],[3.05,2.87],[3.39,2.62,[3.39,2.87]],[3.43,1.45],[3.43,.55]],
+      glass:[[[3.426,1.54],[3.395,2.54]],[[-3.43,2.52],[-3.43,1.6]]],
+      side:[win(3.14,2.14,1.56,2.49),win(1.92,.87,1.6,2.49),win(.67,-.45,1.6,2.49),win(-.65,-1.79,1.6,2.49),win(-2,-3.1,1.6,2.49)],
+      extra:(d,k)=>{
+        const stripe=col('#AF3020'),rubber=col('#161B1D'),z=-k.fr;
+        for(const s of [-1,1]){
+          d.box(s*1.24,1.26,0,.045,.18,6.62,stripe);
+          for(const y of [1.16,1.48,2.63])d.box(s*k.sx(y,0),y,0,.049,.035,6.6,k.DK);
+          for(const y of [.67,.8,.93,1.06])d.box(s*1.245,y,.18,.035,.032,2.43,k.CH);
+          for(const f of [1.4,.1,-1.22,-2.55]){
+            d.box(s*1.237,2.23,-f,.033,.033,1.1,k.CH);
+            d.box(s*1.23,2.24,-f,.03,.28,.03,k.DK);
+          }
+          for(const [r,depth,g,c] of [[.164,.014,d,rubber],[.14,.036,d,k.CH],[.114,.05,k.head,col('#FFF1CE')]])
+            g.add(new THREE.CylinderGeometry(r,r,.035,18),mat(s*.919,.966,z-depth,Math.PI/2),c);
+          for(const axle of [1.62,-1.98]){
+            const x=s*k.sx(.47,-axle);
+            for(let i=0;i<8;i++){
+              const a=i*Math.PI/4;
+              d.add(new THREE.CylinderGeometry(.036,.036,.014,7),mat(x,.47+.205*Math.sin(a),-axle+.205*Math.cos(a),0,0,Math.PI/2),k.DK);
+            }
+            d.add(new THREE.CylinderGeometry(.118,.103,.065,10),mat(x,.47,-axle,0,0,Math.PI/2),col('#49505A'));
+          }
+          rod(d,[s*.13,1.53,z-.07],[s*.76,1.62,z-.07],.017,rubber);
+          rod(d,[s*1.15,2.47,-3.2],[s*1.45,2.28,-3.69],.023,k.DK);
+          d.add(roundedBox(.16,.33,.1,.04,1),mat(s*1.45,2.14,-3.69),rubber);
+          d.box(s*.93,2.59,z+.016,.16,.067,.055,col('#EA9325'));
+          d.box(s*.92,.87,-k.rr,.2,.085,.042,col('#E68A22'));
+        }
+        for(const end of [z,-k.rr])d.add(roundedBox(2.46,.19,.18,.05,1),mat(0,.56,end),k.DK);
+        d.box(0,1.27,z,2.34,.18,.035,stripe);
+        d.box(0,1.27,-k.rr,2.34,.18,.035,stripe);
+        d.box(0,1.52,z-.015,.05,1.04,.052,rubber);
+        d.box(0,1.58,-k.rr,.048,.96,.065,rubber);
+        for(let i=0;i<6;i++)d.box(0,.88+i*.071,z-.023,1.38,.04,.037,k.DK);
+        for(let i=0;i<7;i++)d.box(-1.256,.68+i*.059,-2.8,.023,.029,.71,k.DK);
+        for(const f of [2.78,-2.83]){
+          d.box(1.251,.55,-f,.044,2.01,.97,rubber);
+          for(const side of [-1,1]){
+            d.box(1.277,.65,-f+side*.226,.024,1.84,.407,k.GL);
+            d.box(1.293,1.22,-f+side*.226,.02,.2,.412,stripe);
+            d.box(1.3,.89,-f+side*.34,.025,.98,.028,col('#EABB54'));
+          }
+          d.box(1.28,.48,-f,.14,.07,.99,k.CH);
+        }
+        for(const f of [-1.88,1.43])d.add(roundedBox(.9,.088,.79,.035,1),mat(0,3,-f),k.CH);
+        routeCard(d,'21 ВОКЗАЛ',.42,1.84,z-.046,.03);
+        routeCard(d,'21',-.74,1.8,-k.rr+.035,.041);
+      }});
+    makeType('routeVan',{W:2.02,r:.36,bot:.46,yb:1.27,yr:2.55,tumble:.046,taper:.027,tw:.215,
+      wheels:[1.79,-1.19],lightY:.94,tailY:.97,mirror:[1.84,1.57],pal:['#F6B527','#FFCA36','#F5C149'],
+      top:[[-2.7,.46],[-2.7,2.31],[-2.51,2.51,[-2.7,2.51]],[1.21,2.51],[1.54,2.19],[2.09,1.4],[2.61,1.12],[2.7,.85],[2.7,.46]],
+      glass:[[[2.067,1.43],[1.577,2.14]],[[-2.7,2.12],[-2.7,1.36]]],
+      side:[[[1.98,1.42],[1.49,2.13],[.96,2.13],[.96,1.42]],win(.77,-.2,1.4,2.14),win(-.37,-1.37,1.4,2.14),win(-1.55,-2.45,1.4,2.14)],
+      extra:(d,k)=>{
+        for(const s of [-1,1]){
+          for(const f of [.32,-.88,-2.01]){
+            d.box(s*.999,1.91,-f,.034,.027,1.06,k.CH);
+            d.box(s*.984,1.91,-f,.03,.23,.024,k.DK);
+          }
+          d.box(s*1.013,1.25,-.73,.03,.06,.165,k.DK);
+          d.box(s*1.012,.53,-.85,.021,.87,.019,k.DK);
+          d.box(s*1.012,.53,.29,.021,.87,.019,k.DK);
+          rod(d,[s*.12,1.45,-2.18],[s*.71,1.6,-2.06],.014,k.DK);
+          d.box(s*1.086,1.5,-1.84,.093,.235,.12,k.DK);
+          d.box(s*1.008,1.2,.24,.035,.072,4.75,k.DK);
+          d.box(s*1.018,1.315,-1.12,.032,.043,.18,k.DK);
+          for(const f of [.86,-.29,-1.46])d.box(s*1.003,1.43,-f,.03,.75,.058,k.DK);
+          d.box(s*.78,2.29,2.76,.12,.064,.047,col('#BA2A17'));
+        }
+        d.add(roundedBox(1.98,.24,.17,.04,1),mat(0,.504,-2.75),k.DK);
+        for(let j=0;j<3;j++)d.box(0,.819+.067*j,-2.784,.86,.036,.024,k.DK);
+        d.box(0,.51,2.78,.026,1.84,.062,k.DK);
+        d.box(1.047,.39,-.25,.2,.085,1.16,k.DK);
+        d.box(1.027,1.16,1.4,.026,.027,2.2,k.CH);
+        d.box(0,2.16,-1.567,1.21,.27,.106,k.DK);
+        routeCard(d,'17 ЦЕНТР',0,2.297,-1.63,.035);
+        routeCard(d,'17',.533,1.56,2.81,.046);
+        d.add(roundedBox(.68,.088,.63,.035,1),mat(0,2.61,.55),k.CH);
+      }});
     const busWins = [[[5.3, 1.05], [5.3, 2.64], [4.45, 2.64], [4.45, 1.05]]];
     for (let f = 4.25; f > -5.2; f -= 1.3) busWins.push([[f, 1.34], [f, 2.64], [f - 1.16, 2.64], [f - 1.16, 1.34]]);
     makeType('bus', { W: 2.5, r: 0.5, bot: 0.38, yb: 1.0, yr: 3.0, tumble: 0.02, taper: 0.02, tw: 0.3, wheels: [3.45, -2.4], lightY: 0.82, tailY: 1.0, lightIn: 0.4, big: true, pal: PAL.bus, bevel: 0.12,
@@ -11016,12 +11116,23 @@ const Traffic = (() => {
     }
     let r = Math.random(), type = 'sedan';
     for (const [t, w] of SPAWN) { r -= w; if (r <= 0) { type = t; break; } }
+    // Дневной пригородный транспорт. Учитываем место появления, даже если тягач за городом.
+    if(flow.night<1 && (type==='bus'||type==='van'||type==='sedan')){
+      const {city,d:distance}=World.nearestCity(p.x,p.z);
+      const edge=distance-(city.id==='msk'?MSK_R:city.R);
+      const chance=Math.random();
+      if(edge<550 && chance<1-flow.night){
+        if(type==='bus' && city.id!=='msk' && e.kind!=='street')type='paz';
+        else if(type==='van' && edge<240 && chance<.46)type='routeVan';
+        else if(type==='sedan' && city.id==='kln' && e.kind!=='street' && chance<.18)type='paz';
+      }
+    }
     // Ночью на трассах реже встречаются легковые, доля дальнобойщиков растёт.
     if(e.kind==='hw' && flow.night && Math.random()<.30*flow.night)
       type=Math.random()<.75?'semi':'lorry';
     if (BIG[type] && e.kind === 'street') type = 'van';   // длинные машины по городским улицам не ездят — не помещаются в повороты
     car.type = type; car.color = pick(TYPES[type].pal);
-    car.vmax = speedFor(e, p.x, p.z) * (type === 'semi' || type === 'lorry' || type === 'bus' ? 0.82 : 0.88 + Math.random() * 0.22);
+    car.vmax = speedFor(e, p.x, p.z) * (BIG[type] ? 0.82 : 0.88 + Math.random() * 0.22);
     car.v = car.vmax * 0.8;
     if(e.works&&dir>0&&s>e.works-125&&s<e.works+42)car.v=Math.min(car.v,40/3.6);
     Object.assign(car, p); car.h = Math.atan2(-p.tx, -p.tz);
@@ -11029,7 +11140,7 @@ const Traffic = (() => {
     return car;
   }
 
-  const BIG = { semi: 1, lorry: 1, bus: 1 };
+  const BIG = { semi: 1, lorry: 1, bus: 1, paz: 1 };
   const nodeOf = car => World.nodeById[car.dir > 0 ? car.e.b : car.e.a];
   // траектория поворота: квадратичная кривая с опорой в центре перекрёстка, сдвинутой на полосы въезда и выезда.
   // Так машина огибает угол по своей полосе и не срезает бордюр (старая опора у хорды заезжала на тротуар)
@@ -11152,7 +11263,7 @@ const Traffic = (() => {
         const rx = c.x - car.x, rz = c.z - car.z, ah = rx * car.tx + rz * car.tz, lat = Math.abs(-rx * car.tz + rz * car.tx);
         if (ah > 0 && ah < 45 && (lat < 2.8 || (car.change && lat<5.1))) gap = Math.min(gap, ah - c.r - TYPES[car.type].L / 2);
       }
-      let vt = car.turn ? Math.min(car.vmax, car.type === 'semi' || car.type === 'bus' ? 6.5 : car.turn.sharp ? 7 : 9) : Math.min(car.vmax,approachSpeed);
+      let vt = car.turn ? Math.min(car.vmax, BIG[car.type] ? 6.5 : car.turn.sharp ? 7 : 9) : Math.min(car.vmax,approachSpeed);
       if(car.e.works&&car.dir>0&&!car.turn){
         const ds=car.s-car.e.works;
         if(ds>=-125&&ds<42)vt=Math.min(vt,40/3.6+Math.max(0,-52-ds)*.22);
@@ -11168,7 +11279,7 @@ const Traffic = (() => {
         const t = car.turn; t.t += ds / t.len;
         if (t.t >= 1) {
           car.e = t.ne; car.dir = t.ndir; car.lane = t.nlane; car.returnRight=false; car.s = t.ns; car.turn = null;
-          car.vmax = speedFor(car.e, car.x, car.z) * (car.type === 'semi' || car.type === 'lorry' || car.type === 'bus' ? 0.82 : 0.88 + Math.random() * 0.22);
+          car.vmax = speedFor(car.e, car.x, car.z) * (BIG[car.type] ? 0.82 : 0.88 + Math.random() * 0.22);
           Object.assign(car, carPos(car));
         } else {
           const u = t.t, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;

@@ -72,4 +72,7 @@ with sync_playwright() as pw:
     assert flow["retained"] and flow["low"] < 21 < flow["high"] <= 26
     assert flow["morning"] > flow["evening"] + .1
     assert flow["nightTrucks"] > flow["dayTrucks"] + .1
+    assert {"paz", "routeVan"} <= set(flow["klin"])
+    assert "bus" in flow["moscow"]
+    assert not {"paz", "routeVan"}.intersection(flow["night"])
     browser.close()

@@ -33,6 +33,17 @@
   }
   const result={counts,low,high,retained,morning:stats(city,8).inbound,evening:stats(city,18).inbound,
                 dayTrucks:stats(rural,12).trucks,nightTrucks:stats(rural,2).trucks};
+  function fleet(where,hour){
+    const types=new Set();
+    for(let i=0;i<20;i++)for(const c of sample(where,hour)){
+      if(c.type==='paz' && c.e.kind==='street')throw Error('ПАЗ на узкой улице');
+      if(['paz','routeVan','bus'].includes(c.type))types.add(c.type);
+    }
+    return [...types];
+  }
+  result.klin=fleet(CITY.kln,9);
+  result.moscow=fleet(city,12);
+  result.night=fleet(CITY.kln,2);
   Math.random=rand;
   return result;
 }
