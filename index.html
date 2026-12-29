@@ -2369,6 +2369,12 @@ const World = (() => {
     const drive=edgeFromPts(node,pn,'drive',approach?.street||null,pts);
     if(type==='depot') drive.depotEntry=true;
     if(site) pad.address=site.address;
+    // Южный проезд Клинавтотранса (OSM 1219758366). Координаты в осях двора.
+    if(city==='kln' && type==='depot'){
+      const edge=-w/2;
+      pad.service={edge,limit:20,rects:[[0,16,edge-9,edge],[-12,24,edge-41,edge-9]],
+        height:v=>pad.y+.02+.16*clamp((edge-v)/9,0,1)};
+    }
     pad.node = pn.id;
     return pad;
   }
@@ -2867,7 +2873,16 @@ const World = (() => {
     const officeEdge=ww/2-.5-Math.min(12,ww*.28);
     const bays=docks.filter(d=>d.v+2.3<officeEdge).reverse();
     bays.forEach((d,i)=>d.number=String(i+1).padStart(2,'0'));
-    return (pd._lay = { slots, docks:bays, officeEdge });
+    const serviceDocks=[];
+    if(pd.service){
+      const [l,r,back]=pd.service.rects[1],th=Math.atan2(-pd.vx,-pd.vz);
+      for(const v of [-10,0,10]){
+        const u=(l+r)/2+v;
+        serviceDocks.push({v,u,number:'Б'+(serviceDocks.length+1),th,
+          rear:P(u,back+3.6),king:P(u,back+16)});
+      }
+    }
+    return (pd._lay = { slots, docks:bays, officeEdge, serviceDocks });
   };
   function rasterize() {
     for (const e of W.edges) for (let i = 0; i < e.pts.length - 1; i++) rasterSeg(RD, e.pts[i].x, e.pts[i].z, e.pts[i + 1].x, e.pts[i + 1].z, e.hw, 150, e.pts[i].y, e.pts[i + 1].y);
@@ -3069,7 +3084,20 @@ const World = (() => {
   const accessGrid = new SpatialHash(32), accessList = [];
   W.parking = [];
   W.indexAccess = (x,z,r,a)=>accessGrid.insert(a,x-r,z-r,x+r,z+r);
+  W.serviceAt = function(x,z,margin=0) {
+    const p=CITY.kln.depot, a=p.service, dx=x-p.x,dz=z-p.z;
+    if(Math.abs(dx)>85+margin || Math.abs(dz)>85+margin) return;
+    const u=dx*p.ux+dz*p.uz,v=dx*p.vx+dz*p.vz;
+    for(const [l,r,b,t] of a.rects)
+      if(u>=l-margin && u<=r+margin && v>=b-margin && v<=t+margin) return a;
+  };
+  W.atDepot = (p,x,z)=>padDist(p,x,z)<=0 || !!(p.service && W.serviceAt(x,z));
   W.accessAt = function(x,z,margin=0) {
+    const service=W.serviceAt(x,z,margin);
+    if(service){
+      const p=CITY.kln.depot;
+      return service.height((x-p.x)*p.vx+(z-p.z)*p.vz);
+    }
     for(const a of accessGrid.query(x,z,margin,accessList)){
       const dx=x-a.ox,dz=z-a.oz,u=dx*a.ux+dz*a.uz,v=Math.abs(dz*a.ux-dx*a.uz);
       if(u < -margin-.001 || u > a.len+24+margin) continue;
@@ -5364,7 +5392,23 @@ const WorldGen = (() => {
       // края площадки (кроме въезда)
       const city = urban(pd.x, pd.z);
       const side = (a, b) => { const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz); let nx = dz / l, nz = -dx / l; if ((a.x - pd.x) * nx + (a.z - pd.z) * nz < 0) { nx = -nx; nz = -nz; } verge(ch, a, b, { x: nx, z: nz }, { x: nx, z: nz }, city, 0, l); };
-      side(c01, c11); side(c11, c10); side(c10, c00);
+      side(c01, c11); side(c11, c10);
+      if(pd.service){
+        const {rects,height}=pd.service;
+        const point=(u,v)=>{const p=P(u,v);p.y=height(v);return p;};
+        const [l,r,b,t]=rects[0], [L,R,B]=rects[1];
+        side(c10,P(r,t));side(P(l,t),c00);
+        for(const [x0,x1,z0,z1] of rects){
+          const corners=[point(x0,z0),point(x0,z1),point(x1,z1),point(x1,z0)];
+          surfaceQuad(ch.asph,...corners.map(A3),RC.W,8);
+          Places.paved.push(corners.map(q=>[q.x,q.z]));
+        }
+        for(const [x0,z0,x1,z1] of [[l,t,l,b],[r,t,r,b],[L,b,l,b],[r,b,R,b],[L,b,L,B],[R,b,R,B]]){
+          const a=point(x0,z0),d=point(x1,z1);
+          const n={x:x0===x1?pd.ux*Math.sign(x0-8):pd.vx,z:x0===x1?pd.uz*Math.sign(x0-8):pd.vz};
+          verge(ch,a,d,n,n,false,0,Math.hypot(x1-x0,z1-z0));
+        }
+      }else side(c10,c00);
       // въезд: части кромки по бокам от подъезда
       const drive=W.nodeById[pd.node].adj[0].e;
       const opening=sg=>sg*(drive.depotEntry ? W.roadWidth(drive,drive.len,sg) : drive.hw+.2);
@@ -6968,6 +7012,7 @@ const WorldGen = (() => {
     }
     // жилые кварталы вдоль улиц
     for(const site of MAP_SITES) if(site.city===c.id) mappedSite(b,site,placed);
+    if(c.depot?.service) buildServiceYard(b,c.depot,placed);
     for(const pad of [c.depot,c.gas]) if(pad?.address) approachSign(b,pad,placed);
     if (c.id !== 'msk') fillCity(b, c, placed, rng);
     // склад и АЗС
@@ -7173,6 +7218,55 @@ const WorldGen = (() => {
     }
   }
 
+  function buildServiceYard(b,p,placed){
+    const {rects,height,limit}=p.service, [left,right,back]=rects[1];
+    const pos=(u,v)=>[p.x+p.ux*u+p.vx*v,p.z+p.uz*u+p.vz*v];
+    const mid=(left+right)/2, y=height(back), ry=p.ang*-1+Math.PI;
+    // Корпус к югу от основного двора, OSM 676717797.
+    const [x,z]=pos(mid,back-5);
+    const docks=World.depotLayout(p).serviceDocks;
+    warehouse(b,x,y,z,ry,32,10,8,{wall:'#A9BBBF',accent:'#23666D',
+      layout:{officeEdge:15.6,docks}});
+    const ch=chunkAt(x,z);
+    for(const dock of docks) for(const side of [-1,1]){
+      const line=dock.u+1.7*side;
+      const point=(u,v)=>{const [cx,cz]=pos(u,back+v);return [cx,y+.018,cz];};
+      surfaceQuad(ch.mark,point(line-.08,3.8),point(line+.08,3.8),
+        point(line+.08,18),point(line-.08,18),RC.white,1);
+    }
+    // Сборная бетонная ограда за краем маневровой площадки.
+    for(const side of [-1,1]){
+      const u=mid+side*19.8;
+      for(let i=0;i<10;i++){
+        const [fx,fz]=pos(u,back+1.5+i*3);
+        b.prop.box(fx,y-.45,fz,.18,2.35,2.98,col(i%2?'#B3B4AE':'#BEC0BA'),ry);
+        b.prop.box(fx,y+1.88,fz,.26,.12,3,col('#898E8D'),ry);
+        const [px,pz]=pos(u,back+i*3);
+        b.prop.box(px,y-.45,pz,.34,2.54,.26,col('#919897'),ry);
+      }
+      const [cx,cz]=pos(u,back+15);
+      World.addBox(cx,cz,.34,30,ry,'bld');
+    }
+    placed.push({x,z,r:18});
+    for(const [l,r,bottom,top] of rects){
+      const [cx,cz]=pos((l+r)/2,(bottom+top)/2);
+      placed.push({x:cx,z:cz,r:Math.max(r-l,top-bottom)/2+1});
+    }
+    const [sx,sz]=pos(17,-26);
+    const uv=Tex.signs.make('serviceLimit'+limit,96,96,g=>{
+      g.fillStyle='#C32224';g.beginPath();g.arc(48,48,47,0,Math.PI*2);g.fill();
+      g.fillStyle='#FFF';g.beginPath();g.arc(48,48,38,0,Math.PI*2);g.fill();
+      g.fillStyle='#121619';g.textAlign='center';g.font='bold 52px Arial';g.fillText(limit,48,66);
+    });
+    uv.shape='round';
+    b.prop.cyl(sx-p.vx*.13,y-.5,sz-p.vz*.13,.05,.05,2.8,8,col('#92999D'));
+    signQuad({sign:b.sign,prop:b.prop},sx,y+1.85,sz,p.vx,p.vz,1.1,1.1,uv);
+    for(const u of [left-1,right+1]){
+      const [lx,lz]=pos(u,back+21);
+      streetLight(lx,y,lz,p.ux*Math.sign(mid-u),p.uz*Math.sign(mid-u),chunkAt(lx,lz));
+    }
+  }
+
   function buildDepot(b, pd, c) {
     const y = pd.y, P = (lu, lv) => [pd.x + pd.ux * lu + pd.vx * lv, pd.z + pd.uz * lu + pd.vz * lv];
     const ry = Math.atan2(-pd.ux, -pd.uz); // фасад склада смотрит к центру
@@ -7196,14 +7290,15 @@ const WorldGen = (() => {
     const sp = P(pd.d / 2 + 0.7, 0);
     const bsign = { sign: b.sign, prop: b.prop };
     signQuad(bsign, sp[0], y + 6.2, sp[1], -pd.ux, -pd.uz, 12, 2.6, uv);
+    const stackU=pd.service ? 26 : pd.d/2-5;
     // контейнеры и поддоны
     const ccols = ['#D7263D', '#2B7CFF', '#13B8A6', '#FFC53D', '#7B5CFF'].map(col);
     for (let k = 0; k < 4; k++) {
-      const cp = P(pd.d / 2 - 5, -pd.w / 2 - 5.2 - (k % 2) * 2.62);
+      const cp = P(stackU, -pd.w / 2 - 5.2 - (k % 2) * 2.62);
       b.prop.box(cp[0], y + (k > 1 ? 2.62 : 0), cp[1], 2.5, 2.6, 6.1, ccols[(k + Math.abs(c.x | 0)) % 5], ry);
-      for (const s of [-1, 1]) { const dp = P(pd.d / 2 - 5 + s * 3.07, -pd.w / 2 - 5.2 - (k % 2) * 2.62); b.prop.box(dp[0], y + (k > 1 ? 2.62 : 0) + 0.05, dp[1], 2.3, 2.5, 0.04, mulc(ccols[(k + Math.abs(c.x | 0)) % 5], 0.8), ry); }
+      for (const s of [-1, 1]) { const dp = P(stackU + s * 3.07, -pd.w / 2 - 5.2 - (k % 2) * 2.62); b.prop.box(dp[0], y + (k > 1 ? 2.62 : 0) + 0.05, dp[1], 2.3, 2.5, 0.04, mulc(ccols[(k + Math.abs(c.x | 0)) % 5], 0.8), ry); }
     }
-    const cpos = P(pd.d / 2 - 5, -pd.w / 2 - 6.5); World.addBox(cpos[0], cpos[1], 5.4, 6.4, ry, 'bld');
+    const cpos = P(stackU, -pd.w / 2 - 6.5); World.addBox(cpos[0], cpos[1], 5.4, 6.4, ry, 'bld');
     for (let k = 0; k < 3; k++) { const pp = P(-pd.d / 2 + 4 + k * 2, pd.w / 2 - 3); b.prop.box(pp[0], y, pp[1], 1.2, 1.1, 1.2, col('#C8A26B'), ry); }
     // фонари площадки
     for (const lv of [-pd.w / 2 + 2, pd.w / 2 - 2]) { const lp = P(0, lv); streetLight(lp[0], y, lp[1], -pd.vx * Math.sign(lv), -pd.vz * Math.sign(lv), chunkAt(lp[0], lp[1])); }
@@ -9220,10 +9315,13 @@ const Yard = (() => {
   }
   function dockState(truck) {
     const S = Game.get(); if (!active || !S.job || S.job.stage !== 'deliver' || S.job.to !== active.city || !truck.trailer) return null;
-    const lay = World.depotLayout(active.pad), dk = lay.docks[active.dockK];
+    const lay = World.depotLayout(active.pad);
     const back = { x: Math.sin(truck.th), z: Math.cos(truck.th) };
     const rx = truck.tx + back.x * 1.9, rz = truck.tz + back.z * 1.9;   // задний борт: 1.9 м за осью
-    const d = Math.hypot(rx - dk.rear.x, rz - dk.rear.z), a = angleWrap(truck.th - dk.th);
+    const distance=dk=>Math.hypot(rx-dk.rear.x,rz-dk.rear.z);
+    let dk=lay.docks[active.dockK];
+    for(const bay of lay.serviceDocks) if(distance(bay)<distance(dk)) dk=bay;
+    const d = distance(dk), a = angleWrap(truck.th - dk.th);
     return { dock: dk, d, a, ok: d < 1.4 && Math.abs(a) < 0.2 };
   }
   Y.hitchState = hitchState; Y.dockState = dockState;
@@ -9277,7 +9375,7 @@ const Yard = (() => {
     } else markerHitch.visible = false;
     const S = Game.get();
     if (active && S.job && S.job.stage === 'deliver' && S.job.to === active.city) {
-      const dk = World.depotLayout(active.pad).docks[active.dockK];
+      const dk = ds?.dock || World.depotLayout(active.pad).docks[active.dockK];
       markerDock.visible = true; markerDock.position.set(dk.rear.x, World.groundAt(dk.rear.x, dk.rear.z).h + 0.05, dk.rear.z); markerDock.rotation.y = dk.th;
       markerDock.userData.mat.color.set(ds && ds.ok ? '#3BFF8A' : '#FFD23A');
     } else markerDock.visible = false;
@@ -11500,7 +11598,7 @@ const Game = (() => {
     if (j && j.stage === 'deliver' && truck.trailer && !truck.rolled) {
       const depot = CITY[j.to].depot;
       const distance = World.padDist(depot, truck.x, truck.z);
-      if (distance <= 0) return { kind: 'unload', label: 'Сдать груз', icon: '💰', slow };
+      if (World.atDepot(depot,truck.x,truck.z)) return { kind: 'unload', label: 'Сдать груз', icon: '💰', slow };
       // Отдых доступен и в трёх метрах от площадки. Здесь важнее показать въезд.
       if (distance < REST_PAD_MARGIN) return { kind: 'info', label: 'Заедьте на склад для сдачи', icon: '📦', slow, disabled: true };
     }
@@ -11770,7 +11868,9 @@ const MapView = (() => {
       for(const pad of World.pads){
         if(pad.x<x0-60||pad.x>x1+60||pad.z<z0-60||pad.z>z1+60) continue;
         g.save();g.translate(pad.x,pad.z);g.rotate(Math.atan2(pad.uz,pad.ux));
-        g.fillStyle='#D4D6D4';g.fillRect(-pad.d/2,-pad.w/2,pad.d,pad.w);g.restore();
+        g.fillStyle='#D4D6D4';g.fillRect(-pad.d/2,-pad.w/2,pad.d,pad.w);
+        if(pad.service) for(const [l,r,b,t] of pad.service.rects) g.fillRect(l,b,r-l,t-b);
+        g.restore();
       }
       bucketsIn(layers.bld,x0,z0,x1,z1,p=>{
         if(sz>=.8){g.save();g.translate(1.1,1.5);g.fillStyle='#AD9E88';g.fill(p);g.restore();}
@@ -13122,7 +13222,7 @@ const Main = (() => {
     // навигатор в кабине рисует живую карту
     Vehicle.navDraw = (g, w, h) => {
       const c = World.inCity(truck.x, truck.z), rc = World.roadAt(truck.x, truck.z, 20);
-      MapView.drawNav(g, w, h, { player: M.playerPos(), route, target: route && route.target ? { x: route.target.x, z: route.target.z } : null, nav: navInfo, speed: truck.speedKmh, limit: c ? 60 : 0, t: performance.now() / 1000,
+      MapView.drawNav(g, w, h, { player: M.playerPos(), route, target: route && route.target ? { x: route.target.x, z: route.target.z } : null, nav: navInfo, speed: truck.speedKmh, limit: World.serviceAt(truck.x,truck.z)?.limit || (c ? 60 : 0), t: performance.now() / 1000,
         scale: lerp(1.6, 0.8, clamp(truck.speedKmh / 90, 0, 1)), clock: fmtClock(S.time), road: rc && rc.e.label ? rc.e.label : c ? c.name : '' });
     };
     window.addEventListener('resize', onResize); onResize();
@@ -13630,7 +13730,7 @@ const Main = (() => {
     }
     const rc = World.roadAt(truck.x, truck.z, 20), road = rc && rc.e.label ? rc.e.label : (World.inCity(truck.x, truck.z) || {}).name || '';
     // Внутри нужного склада ориентируемся по рампе и прицепу. Масштаб трассы здесь неприменим.
-    const atDepot = !t.waypoint && World.padDist(CITY[t.city].depot, truck.x, truck.z) <= 0;
+    const atDepot = !t.waypoint && World.atDepot(CITY[t.city].depot, truck.x, truck.z);
     if (atDepot) { rem = 0; turn = null; }
     const eta = fmtClock(S.time + rem * KM_PER_M / 70 * 60);
     return { name: t.name, km: rem * KM_PER_M, arrow: -rel, deadline, waypoint: t.waypoint, turn, road, eta, atDepot };
@@ -14007,7 +14107,7 @@ const Main = (() => {
         navInfo = computeNav();
         const city = World.inCity(truck.x, truck.z);
         UI.hud({ speed: truck.speedKmh, gear: truck.gear, gearN: truck.gearN, shifting: truck.shiftT > 0, rolled: !!truck.rolled,
-          fuelPct: truck.fuel / TRUCKS[truck.type].tank * 100, dmg: truck.damage, fatigue: S.settings.fatigue ? S.fatigue : null, flat: !!truck.flat, manual: truck.manual, limit: city ? 60 : 0, nav: navInfo, clock: fmtClock(S.time), night: Sky.night > 0.5, rain: Weather.rain > 0.2, ctl: M.ctlState(),
+          fuelPct: truck.fuel / TRUCKS[truck.type].tank * 100, dmg: truck.damage, fatigue: S.settings.fatigue ? S.fatigue : null, flat: !!truck.flat, manual: truck.manual, limit: World.serviceAt(truck.x,truck.z)?.limit || (city ? 60 : 0), nav: navInfo, clock: fmtClock(S.time), night: Sky.night > 0.5, rain: Weather.rain > 0.2, ctl: M.ctlState(),
           sigL: truck.blinkOn && (truck.blink === -1 || truck.blink === 2), sigR: truck.blinkOn && (truck.blink === 1 || truck.blink === 2), lift: truck.rolled ? 0 : truck.lift, radio: Radio.label() });
         const it = run ? interactionNow() : null;
         UI.prompt(it, !M.isTouch());
