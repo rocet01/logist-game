@@ -56,4 +56,14 @@ with sync_playwright() as pw:
     assert len(results) == 5
     for label, passed, distance in results:
         assert passed == 2 and distance >= 7, label
+    passing = page.evaluate(Path(__file__).with_name("passing.js").read_text())
+    print(passing)
+    assert len(passing) == 6
+    for result in passing:
+        direction, mode, first, change, passed, right, lights, off, indicator, gap = result
+        assert first == 0 and lights == 2 and off and indicator == 0, result
+        if mode == "pass":
+            assert change >= 23 and passed and right and gap > 15, result
+        else:
+            assert change == -1 and not passed and gap < 0, result
     browser.close()

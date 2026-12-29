@@ -10775,7 +10775,7 @@ const Traffic = (() => {
   }
   const SPAWN = [['sedan', 0.2], ['lada', 0.09], ['hatch', 0.14], ['suv', 0.13], ['niva', 0.05], ['taxi', 0.04], ['police', 0.015], ['van', 0.1], ['lorry', 0.07], ['semi', 0.12], ['bus', 0.045]];
   const meshes = {};
-  let rims;
+  let rims,indicators;
   const wheelLocal=new THREE.Matrix4(),wheelWorld=new THREE.Matrix4(),wheelRot=new THREE.Euler(0,0,0,'YXZ');
 
   T.scale = 1;
@@ -10795,8 +10795,22 @@ const Traffic = (() => {
     rims=new THREE.InstancedMesh(wheelGeo.build(),detMat,4*Math.max(4,Math.ceil(n*1.6)));
     rims.name='traffic-wheels'; rims.frustumCulled=false; rims.castShadow=true; rims.count=0;
     scene.add(rims);
+    indicators=new THREE.InstancedMesh(new THREE.BoxGeometry(.17,.115,.055),
+      new THREE.MeshBasicMaterial({color:0xffa109,toneMapped:false}),2*rims.instanceMatrix.count);
+    indicators.name='traffic-indicators';indicators.frustumCulled=false;indicators.count=0;
+    scene.add(indicators);
     for (const [name, t] of Object.entries(TYPES)) {
       if(name==='tow')continue;
+      // Берём край оптики конкретной модели, включая задние фонари полуприцепа.
+      t.blinkers=[];
+      for(const front of [true,false]){
+        if(front?name==='trailer':name==='semi')continue;
+        const lamp=front?t.head:t.tail;
+        lamp.computeBoundingBox();
+        const {min,max}=lamp.boundingBox;
+        const y=name==='police' ? .76:(min.y+max.y)/2;
+        t.blinkers.push([max.x-.075,y,front?min.z-.015:max.z+.015]);
+      }
       const cap = Math.max(4, Math.ceil(n * 1.6));
       const b = new THREE.InstancedMesh(t.body, bodyMat, cap), d = new THREE.InstancedMesh(t.det, detMat, cap), h = new THREE.InstancedMesh(t.head, headMat, cap), l = new THREE.InstancedMesh(t.tail, tailMat, cap);
       const g = t.glass ? new THREE.InstancedMesh(t.glass, glassMat, cap) : null;
@@ -10854,29 +10868,71 @@ const Traffic = (() => {
   // Пока идёт перестроение, габарит машины учитывается в обоих рядах.
   const occupies=(c,lane)=>c.lane===lane||c.change?.to===lane;
   const tailLength=c=>TYPES[c.type].L/2+(c.type==='semi'?11:0);
-  function worksTraffic(car,player,pc){
-    const e=car.e,d=car.s-e.works;
-    if(car.change||d< -170||d>195)return;
-    const entering=car.lane===1&&d<0;
-    if(!entering&&!(car.returnRight&&d>66))return;
-    const to=entering?0:1,front=TYPES[car.type].L/2,rear=tailLength(car);
+  // Расстояние s отсчитывается по ходу автомобиля в обоих направлениях.
+  function laneClear(car,to,player,pc,forced){
+    const e=car.e,front=TYPES[car.type].L/2,rear=tailLength(car);
     for(const o of T.cars){
-      if(o===car||o.turn||o.e!==e||o.dir!==1||!occupies(o,to))continue;
+      if(o===car||o.turn||o.e!==e||o.dir!==car.dir||!occupies(o,to))continue;
       const gap=o.s-car.s;
       if(gap>=0){
-        if(gap<front+tailLength(o)+5+Math.max(0,car.v-o.v)*1.6)return;
-      }else if(-gap<rear+TYPES[o.type].L/2+6+Math.max(0,o.v-car.v)*1.8)return;
+        const space=forced?5+Math.max(0,car.v-o.v)*1.6:
+          Math.max(15,car.v*1.4)+Math.max(0,car.v-o.v)*3;
+        if(gap<front+tailLength(o)+space)return false;
+      }else{
+        const space=forced?6+Math.max(0,o.v-car.v)*1.8:
+          Math.max(14,o.v*1.25)+Math.max(0,o.v-car.v)*3;
+        if(-gap<rear+TYPES[o.type].L/2+space)return false;
+      }
     }
-    // Проверяем и тягач игрока, и заднюю часть его полуприцепа на изгибе дороги.
     for(const c of pc){
-      if(Math.hypot(c.x-car.x,c.z-car.z)>95)continue;
+      if(Math.hypot(c.x-car.x,c.z-car.z)>130)continue;
       const r=World.roadAt(c.x,c.z,12);
-      if(!r||r.e!==e||Math.abs(r.side-e.lanes[to])>c.r+1.65)continue;
-      const gap=r.s-car.s;
-      if(gap>=0?gap<front+c.r+9+Math.max(0,car.v-player.v)*1.6:
-        -gap<rear+c.r+10+Math.max(0,player.v-car.v)*2)return;
+      if(!r||r.e!==e||Math.abs(car.dir*r.side-e.lanes[to])>c.r+1.65)continue;
+      const gap=(car.dir>0?r.s:e.len-r.s)-car.s;
+      const buffer=forced?10:Math.max(18,player.v,car.v);
+      if(gap>=0?gap<front+c.r+buffer+Math.max(0,car.v-player.v)*3:
+        -gap<rear+c.r+buffer+Math.max(0,player.v-car.v)*3)return false;
     }
-    car.change={to,start:car.s,len:car.type==='semi'?40:32};
+    return true;
+  }
+  function signal(car,side,dt){
+    car.flash=side && car.indicator===side?car.flash+dt:0;
+    car.indicator=side;
+  }
+  function laneTraffic(car,player,pc,dt){
+    const e=car.e, left=e.len-car.s-(car.dir>0?e.trimB:e.trimA);
+    const d=car.dir>0 && e.works?car.s-e.works:Infinity;
+    const forced=d>=-170 && d<=195;
+    let to=-1;
+    if(car.change)to=car.change.to;
+    else if(forced){
+      if(car.lane===1 && d<0)to=0;
+      else if(car.returnRight && d>66)to=1;
+    }else if(e.kind==='hw' && e.lanes.length===2 && !e.ring && left>180 && (d>195||d< -550)){
+      if(car.returnRight && car.lane===0)to=1;
+      else if(car.lane===1 && !BIG[car.type] && left>430 && car.v>7 && !car.hit){
+        let lead,dist=72;
+        for(const o of T.cars){
+          if(o.e!==e||o.dir!==car.dir||o.turn||!occupies(o,1))continue;
+          const ahead=o.s-car.s;
+          if(ahead>0 && ahead<dist){lead=o;dist=ahead;}
+        }
+        if(lead && !lead.change && lead.v>4 && car.vmax-lead.vmax>3 &&
+           dist>tailLength(lead)+TYPES[car.type].L/2+9)to=0;
+      }
+    }
+    if(to<0 || (!car.change&&!laneClear(car,to,player,pc,forced))){
+      if(d>=-195 && d<0 && car.lane===1){signal(car,-1,dt);return;}
+      if(left<110 && car.exitPlan && car.exitPlan.cos<.9){
+        const out=car.exitPlan.p2;
+        signal(car,car.tx*out.tz-car.tz*out.tx>0?1:-1,dt);return;
+      }
+      signal(car,0,dt);return;
+    }
+    signal(car,to===0?-1:1,dt);
+    if(!car.change && (forced || car.flash>=.95)){
+      car.change={to,start:car.s,len:forced?(car.type==='semi'?40:32):clamp(car.v*2.4,36,65)};
+    }
   }
   function carPos(car) {
     const e = car.e, p = World.pointOnEdge(e, car.dir > 0 ? car.s : e.len - car.s);
@@ -11031,8 +11087,9 @@ const Traffic = (() => {
       const L = TYPES[car.type].L + (car.type === 'semi' ? 11 : 0);
       let gap = 99, approachSpeed = car.vmax;
       const Lc = TYPES[car.type].L;
+      if(car.turn)signal(car,car.indicator,dt);
+      else laneTraffic(car,player,pc,dt);
       if(car.e.works&&car.dir===1&&!car.turn){
-        worksTraffic(car,player,pc);
         if(car.lane===1&&!car.change&&car.s<car.e.works)
           gap=Math.min(gap,car.e.works-97-car.s-Lc/2);
       }
@@ -11142,7 +11199,7 @@ const Traffic = (() => {
   T.render = function (night) {
     const counts = {};
     for (const k of Object.keys(meshes)) counts[k] = 0;
-    let wheelCount=0;
+    let wheelCount=0,blinkCount=0;
     const put = (type, x, y, z, h, color, braking,car) => {
       const m = meshes[type], i = counts[type];
       if (i >= m.cap) return;
@@ -11156,6 +11213,12 @@ const Traffic = (() => {
         y=lerp(yr,yf,-rear.f/(front.f-rear.f));
       }
       _m.makeRotationFromEuler(wheelRot.set(pitch,h,0)); _m.setPosition(x,y,z);
+      if(car.indicator && car.flash%.76<.39){
+        for(const [x,y,z] of TYPES[type].blinkers){
+          wheelLocal.makeTranslation(x*car.indicator,y,z);
+          indicators.setMatrixAt(blinkCount++,wheelWorld.multiplyMatrices(_m,wheelLocal));
+        }
+      }
       if(axles)for(const a of axles)for(const side of [-1,1]){
         wheelLocal.makeRotationFromEuler(wheelRot.set(-side*(car.spin||0),(side<0?Math.PI:0)+(a.f>0?car.steer||0:0),0));
         wheelLocal.scale(_s.set(a.w,a.r,a.r));
@@ -11168,7 +11231,7 @@ const Traffic = (() => {
     };
     for (const car of T.cars) {
       put(car.type, car.x, car.y, car.z, car.h, car.color, car.braking,car);
-      if (car.type === 'semi') put('trailer', car.kx, car.y, car.kz, car.th, car.tcol, car.braking);
+      if (car.type === 'semi') put('trailer', car.kx, car.y, car.kz, car.th, car.tcol, car.braking,car);
     }
     for (const [k, m] of Object.entries(meshes)) {
       m.b.count = m.d.count = m.h.count = m.l.count = counts[k]; if (m.g) m.g.count = counts[k];
@@ -11176,6 +11239,7 @@ const Traffic = (() => {
       if (m.b.instanceColor) m.b.instanceColor.needsUpdate = true;
       if (m.l.instanceColor) m.l.instanceColor.needsUpdate = true;
     }
+    indicators.count=blinkCount;indicators.instanceMatrix.needsUpdate=true;
     rims.count=wheelCount; rims.instanceMatrix.needsUpdate=true;
     T.headMat.color.setScalar(0.6 + night * 0.9);
   };
