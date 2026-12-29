@@ -5268,15 +5268,35 @@ const WorldGen = (() => {
   }
   function buildTracks(){
     const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
-    // Обобщённый северный проезд по направлениям OSM 1443628801 и 1548944691.
+    // OSM 1548944691 (grade5), первый узел общий с Деловой улицей.
+    // Северный край двора в игре сжат рекой. Сохраняем изгибы до
+    // поворота на юг, а последний участок вытягиваем к воротам 1В.
+    const trace=[
+      [56.7998242,35.9426502],[56.799709,35.943015],[56.7996565,35.9442397],
+      [56.7996901,35.9451688],[56.7997847,35.946071],[56.7998273,35.9474115],
+      [56.7998856,35.9487662],[56.7999109,35.9494956],[56.79981,35.9499678],
+      [56.7996229,35.9502097],[56.799255,35.9504017],[56.7989943,35.9506167]
+    ].map(([lat,lon])=>localGeo('tvr',{lat,lon}));
     const s=e.len-35,f=W.edgeFrame(e,s),rows=[];
-    const x=f.x-f.rx*e.hw,z=f.z-f.rz*e.hw;
-    const endX=p.x-5*p.ux-43*p.vx,endZ=p.z-5*p.uz-43*p.vz;
-    for(let i=0;i<=40;i++){
-      const t=i/40,a=1-t;
-      const cubic=(v,n,w,d)=>a*a*a*v+3*a*a*t*(v-22*n)+3*a*t*t*(w-23*d)+t*t*t*w;
-      rows.push({x:cubic(x,f.rx,endX,p.ux),z:cubic(z,f.rz,endZ,p.uz),
-        h:lerp(f.y,p.service.height(-43),smooth(0,1,t))+.045*Math.sin(Math.PI*t),w:3.7+2.8*(1-smooth(0,.2,t))+1.3*smooth(.8,1,t)});
+    const start=new THREE.Vector3(f.x-f.rx*e.hw,0,f.z-f.rz*e.hw);
+    const end=new THREE.Vector3(p.x-5*p.ux-43*p.vx,0,p.z-5*p.uz-43*p.vz);
+    const along=new THREE.Vector3(p.ux,0,p.uz),east=new THREE.Vector3(-p.vx,0,-p.vz);
+    const span=end.clone().sub(start).dot(east);
+    const scale=span/(trace[trace.length-1].dx-trace[0].dx);
+    const controls=[start,start.clone().addScaledVector(new THREE.Vector3(-f.rx,0,-f.rz),5)];
+    for(const q of trace.slice(2)){
+      const u=(q.dx-trace[0].dx)*scale/span;
+      const bend=(q.dz-trace[0].dz)*scale;
+      const point=start.clone().addScaledVector(east,u*span)
+        .addScaledVector(along,bend+13*u*u+6*smooth(.65,1,u));
+      if(point.distanceTo(controls[controls.length-1])>3)controls.push(point);
+    }
+    controls.push(end.clone().addScaledVector(along,-10),end);
+    const curve=new THREE.CatmullRomCurve3(controls);
+    for(let i=0;i<=48;i++){
+      const t=i/48,{x,z}=curve.getPointAt(t);
+      rows.push({x,z,h:lerp(f.y,p.service.height(-43),smooth(0,1,t))+.045*Math.sin(Math.PI*t),
+        w:3.7+2.8*(1-smooth(0,.2,t))+1.3*smooth(.8,1,t)});
     }
     dirtJunction(e,s,-1,6.5);
     dirtRibbon(rows,'Боровлёво-2');
@@ -7103,6 +7123,25 @@ const WorldGen = (() => {
     if(!e.label) return;
     const f=World.edgeFrame(e,e.len-24),off=e.hw+2.35;
     const x=f.x+f.rx*off,z=f.z+f.rz*off;
+    if(pad.city==='tvr' && pad.type==='depot'){
+      const at=World.edgeFrame(e,e.len-49),d=e.hw+2.5;
+      const sx=at.x+at.rx*d,sz=at.z+at.rz*d;
+      const board=Tex.signs.make('boroTurn',384,128,(g,w,h)=>{
+        g.fillStyle='#164480';g.fillRect(0,0,w,h);
+        g.strokeStyle='#fff';g.lineWidth=4;g.strokeRect(4,4,w-8,h-8);
+        g.font='bold 42px Arial';g.textAlign='left';
+        for(const [row,label] of ['1Г   СКЛАД','1В   ГРУНТ'].entries()){
+          g.fillStyle=row?'#FFDF93':'#FFFFFF';
+          g.fillText(label,95,51+55*row);
+          g.save();g.translate(46,35+55*row);g.rotate(-row*Math.PI/2);
+          g.beginPath();g.moveTo(0,-22);g.lineTo(21,0);g.lineTo(6,0);
+          g.lineTo(6,21);g.lineTo(-6,21);g.lineTo(-6,0);g.lineTo(-21,0);g.fill();g.restore();
+        }
+      });
+      b.prop.cyl(sx+at.tx*.13,at.y-.6,sz+at.tz*.13,.06,.06,3.6,8,col('#909CA4'));
+      signQuad({sign:b.sign,prop:b.prop},sx,at.y+1.9,sz,-at.tx,-at.tz,4.5,1.5,board);
+      placed.push({x:sx,z:sz,r:2.5});
+    }
     const uv=Tex.signs.make('approach_'+e.label,320,96,(g,w,h)=>{
       g.fillStyle='#164480';g.fillRect(0,0,w,h);
       g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(4,4,w-8,h-8);
@@ -8990,6 +9029,8 @@ const Vehicle = (() => {
       this.surface = g.surf; this.offroad = g.surf === 'ground';
       // Профиль закреплён на местности, частота толчков зависит от скорости.
       const intensity=g.surf==='dirt'?1:g.surf==='ground' ? .84 : g.surf==='shoulder' ? .48 : 0;
+      // Полуприцеп может ещё оставаться на другом покрытии.
+      this.trailerDirt=this.trailer && World.dirtAt(this.tx,this.tz)!==undefined;
       const ride=intensity*smooth(0,9,Math.abs(this.v));
       const wave=(x,z)=>Math.sin(x*1.7+z*.83)*.56+Math.sin(z*3.8-x*2.1)*.3+Math.sin(x*5.1+z*4.4)*.14;
       const front=wave(this.x+f0.x*m.wb,this.z+f0.z*m.wb),rear=wave(this.x,this.z);
@@ -9092,7 +9133,9 @@ const Vehicle = (() => {
       const sp = this.spec, m = this.m, R = m.R, wb = m.wb;
       const load = this.trailer ? 6800 + this.mass * 1000 : 0, mass = 7600 + load, mEff = mass * 0.6;
       // поломки: мотор теряет мощность и троит, тормоза слабеют, машину уводит в сторону
-      const dmg = this.damage || 0, wet = 1 - 0.26 * (this.wet || 0), mu = (this.offroad ? 0.62 : this.surface==='dirt' ? .74 : 0.95) * wet;
+      const dirt=this.surface==='dirt', rain=clamp(this.wet||0,0,1);
+      const dmg=this.damage||0, wet=1-(dirt ? .39 : .26)*rain;
+      const mu=(this.offroad ? .62 : dirt ? .74 : .95)*wet;
       const dmgF = (1 - 0.42 * smooth(35, 100, dmg)) * (this.misfire > 0 ? 0.3 : 1);
       const Tpk = (1300 + 900 * sp.power) * dmgF;
       let v = this.v, Fd = 0, aBrake = 0;
@@ -9151,7 +9194,7 @@ const Vehicle = (() => {
       }
       const aSvc = aBrake;   // рабочие тормоза есть и на прицепе, ручник — только у тягача
       if (inp.handbrake) { aBrake = Math.max(aBrake, 4.2); this.braking = true; }
-      const crr = this.offroad ? 0.05 : this.surface==='dirt' ? .029 : 0.008, cda = this.trailer ? 9.5 : 6.5;
+      const crr = this.offroad ? 0.05 : dirt ? .029+.018*rain : .008, cda = this.trailer ? 9.5 : 6.5;
       const a = Fd / mEff - Math.sign(v) * (crr * 9.81 + 0.6 * cda * v * v / mEff) - 9.81 * this.slope;
       v += a * dt;
       if (aBrake > 0) { const dv = aBrake * dt; v = Math.abs(v) <= dv ? 0 : v - Math.sign(v) * dv; }
@@ -9171,7 +9214,7 @@ const Vehicle = (() => {
       const kin = v * Math.tan(this.steer) / wb;
       if (va < 3 || v < 0) { this.r = kin; this.vy = 0; this.skid = 0; this.ayT = v * kin; }
       else {
-        const muL = (this.offroad ? 0.5 : (this.trailer ? 0.72 : 0.78)) * wet;
+        const muL = (this.offroad ? 0.5 : dirt ? .63 : (this.trailer ? 0.72 : 0.78)) * wet;
         // торможение догружает перед и разгружает зад: в повороте задняя ось срывается раньше
         const wt = clamp(-this.ax * 0.07, -0.25, 0.35);
         const Fzf = (mTr * 9.81 * lc / wb + FzK * 0.08) * (1 + wt), Fzr = (mTr * 9.81 * (wb - lc) / wb + FzK * 0.92) * (1 - wt);
@@ -9204,12 +9247,12 @@ const Vehicle = (() => {
       this.h = angleWrap(this.h + this.r * dt);
       const f = this.forward, lx = -Math.cos(this.h), lz = Math.sin(this.h);
       this.x += (f.x * v + lx * this.vy) * dt; this.z += (f.z * v + lz * this.vy) * dt;
-      if (this.trailer) this.trailerStep(dt, brk, wet, va, load, aSvc);
+      if (this.trailer) this.trailerStep(dt, brk, rain, va, load, aSvc);
     }
     // ---------- прицеп: тело на шарнире. Шины оси прицепа держат его поперёк, инерция тянет
     // по прямой — в повороте прицеп «срезает», при резком перестроении раскачивается, при торможении
     // в повороте толкает тягач (может сложить). На малой скорости — чистая кинематика (сдача задом).
-    trailerStep(dt, brk, wet, va, mt, aSvc) {
+    trailerStep(dt, brk, rain, va, mt, aSvc) {
       const kp = this.kingpin, L = this.trailer.L, f = this.forward, lh = { x: -Math.cos(this.h), z: Math.sin(this.h) }, off = -this.m.fifth;
       const vK = { x: f.x * this.v + lh.x * (this.vy + this.r * off), z: f.z * this.v + lh.z * (this.vy + this.r * off) };
       const aK = this._vK ? { x: (vK.x - this._vK.x) / dt, z: (vK.z - this._vK.z) / dt } : { x: 0, z: 0 };
@@ -9226,7 +9269,7 @@ const Vehicle = (() => {
         const rA = { x: -ft.x * L, z: -ft.z * L }, rC = { x: -ft.x * c, z: -ft.z * c }, om = this.trw || 0;
         const vA = { x: vK.x + om * rA.z, z: vK.z - om * rA.x };
         const u = vA.x * ft.x + vA.z * ft.z, wl = vA.x * lt.x + vA.z * lt.z, alpha = Math.atan2(wl, Math.max(1, Math.abs(u)));
-        const FzT = mt * 9.81 * c / L, lock = brk > 0.75 && va > 8 && ((this.wet || 0) > 0.3 || (this.damage || 0) > 60) ? 0.7 : 1, muT = (this.offroad ? 0.55 : 0.8) * wet * lock;
+        const FzT = mt * 9.81 * c / L, lock = brk > 0.75 && va > 8 && ((this.wet || 0) > 0.3 || (this.damage || 0) > 60) ? 0.7 : 1, muT = (this.trailerDirt ? .64*(1-.39*rain) : (this.offroad ? .55 : .8)*(1-.26*rain))*lock;
         // тормоза прицепа (с АБС — ниже порога блокировки) и «круг трения»: тормозящее колесо хуже держит вбок
         const Fb = Math.min(aSvc * mt, muT * FzT * (lock < 1 ? 0.95 : 0.7)) * Math.sign(u || 1);
         const cap = Math.sqrt(Math.max(0.12, 1 - Math.pow(Fb / (muT * FzT), 2)));
@@ -10912,12 +10955,15 @@ const Sfx = (() => {
     cabin.frequency.setTargetAtTime(inCab ? 1500 : 16000, t, 0.15);
     windGain.gain.setTargetAtTime(on ? Math.pow(sp / 100, 2) * (inCab ? 0.22 : 0.12) : 0, t, 0.2); wind.frequency.setTargetAtTime(500 + sp * 9, t, 0.3);
     tireGain.gain.setTargetAtTime(on ? Math.min(0.34, sp / 230) * (st.offroad ? 0.7 : 1) : 0, t, 0.15); tire.frequency.setTargetAtTime(260 + sp * 3, t, 0.2);
-    const dirt=st.surface==='dirt';
+    const dirt=st.surface==='dirt',mud=dirt?clamp(st.rain||0,0,1):0;
     const rough=on?smooth(0,6,sp)*(dirt?1.15:st.surface==='ground' ? .9 : st.surface==='shoulder' ? .6 : 0):0;
-    gravelGain.gain.setTargetAtTime(rough * Math.min(0.75, 0.14 + sp / 65), t, 0.12); A._gf.frequency.setTargetAtTime(150 + sp * 2.2, t, 0.2);
+    gravelGain.gain.setTargetAtTime(rough * Math.min(0.75, 0.14 + sp / 65), t, 0.12); A._gf.frequency.setTargetAtTime((150 + sp * 2.2)*(1-.32*mud), t, 0.2);
     // хруст: короткие зёрна шума в случайные моменты (частота растёт со скоростью)
     if (rough && sp > 3 && A.enabled && !A.muted) {
-      let n = Math.min(38,sp*(dirt?1.25:st.surface==='shoulder'?1.1:.7))*Math.min(dt,.08);
+      let n = Math.min(38,sp*(dirt?1.25-.94*mud:st.surface==='shoulder'?1.1:.7))*Math.min(dt,.08);
+      // В дождь вместо части сухого хруста слышно, как шины выдавливают воду.
+      if(mud && Math.random()<Math.min(9,sp*.25)*mud*dt)
+        grain(470+Math.random()*290,.21,.19*mud*Math.min(1,sp/20));
       if(dirt && Math.random()<Math.min(7,sp*.19)*dt) grain(95+Math.random()*70,.14,.32*Math.min(1,sp/25));
       while (n > 0) { if (Math.random() < Math.min(1, n)) grain(350 + Math.random() * 1500, 0.025 + Math.random() * 0.06, (0.05 + Math.random() * 0.08) * Math.min(1, sp / 25)); n -= 1; }
       if (st.surface === 'ground' && Math.random() < sp * 0.012 * dt * 10) tone(60 + Math.random() * 40, 0.11, 'sine', 0.11 * Math.min(1, sp / 22));
