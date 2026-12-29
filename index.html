@@ -3164,7 +3164,7 @@ const World = (() => {
     if(e.kind!=='road'||e.ring||s<30||s>e.len-30)return 0;
     return .115*smooth(.42,.98,Math.sin(.113*s+side*2.7)*Math.sin(.037*s));
   };
-  W.workShift=(e,s)=>e.works ? .36*(1-smooth(24,56,Math.abs(s-e.works))) : 0;
+  W.workApproach=r=>r?.e.works && r.s>r.e.works-174 && r.s<r.e.works+42;
   W.workLimit=t=>{
     const r=W.roadAt(t.x,t.z,12);
     if(!r?.e.works||r.s<r.e.works-52||r.s>r.e.works+42)return 0;
@@ -5561,33 +5561,33 @@ const WorldGen = (() => {
     let s=Math.round(e.len*.5);
     for(;s<e.len-160;s+=12){
       let clear=true;
-      for(let i=-90;i<=48;i+=3){
+      for(let i=-159;i<=48;i+=3){
         const p=loc(s+i,8.7);
-        if(Math.abs(p.y-World.terrainH(p.x,p.z))>.85||([-90,-87,-54,-51,3,6,9,42].includes(i)&&World.collideCircle(p.x,p.z,1.45))||World.dirtAt(p.x,p.z)!==undefined){clear=false;break;}
+        if(Math.abs(p.y-World.terrainH(p.x,p.z))>.85||([-159,-156,-54,-51,3,6,9,42].includes(i)&&World.collideCircle(p.x,p.z,1.45))||World.dirtAt(p.x,p.z)!==undefined){clear=false;break;}
       }
       if(clear)break;
     }
     if(s>=e.len-160)return;
     e.works=s;
     const orange=col('#FF621C'),black=col('#21232A'),white=col('#FFF8E3');
-    for(let i=-36;i<=36;i+=4){
-      const d=7.32+.98*smooth(22,36,Math.abs(i)),p=loc(s+i,d);
+    for(let i=-52;i<=36;i+=4){
+      const d=4.2+3.62*(1-smooth(-52,-24,i)+smooth(20,36,i)),p=loc(s+i,d);
       const g=chunkAt(p.x,p.z).prop,y=p.y-.32*Math.max(0,d-e.hw)/SHOULDER;
       g.box(p.x,y,p.z,.46,.07,.46,black);
       for(let j=0;j<5;j++)g.cyl(p.x,y+.07+j*.14,p.z,.186-j*.03,.156-j*.03,.14,9,j%2?white:orange);
     }
-    // Фрезерованная полоса по краю, конусы оставляют свободными обе полосы движения.
+    // Фрезерованное покрытие в закрытой полосе.
     for(let i=-21;i<21;i++){
       const point=(k,d)=>{const p=loc(s+k,d);return [p.x,p.y+.014,p.z];};
       const p=loc(s+i,7.6),ch=chunkAt(p.x,p.z);
-      for(let j=0;j<6;j++){
-        const d=7.37+j*.07;
-        surfaceQuad(ch.asph,point(i,d),point(i,d+.07),point(i+1,d+.07),point(i+1,d),col(j%2?'#A29D96':'#CBC6BD'),3);
+      for(let j=0;j<24;j++){
+        const d=4.45+j*.138;
+        surfaceQuad(ch.asph,point(i,d),point(i,d+.138),point(i+1,d+.138),point(i+1,d),col(j%2?'#9D9690':'#AFAAA2'),3);
       }
     }
-    const p=loc(s+6,8.8),yaw=Math.atan2(p.tx,p.tz),g=chunkAt(p.x,p.z).prop;
+    const p=loc(s+6,6.16),yaw=Math.atan2(p.tx,p.tz),g=chunkAt(p.x,p.z).prop;
     const yellow=col('#F6AA19'),steel=col('#74787D'),glass=col('#304550');
-    const box=(d,h,u,w,H,L,c)=>g.box(p.x+p.rx*d+p.tx*u,p.y+h-.16,p.z+p.rz*d+p.tz*u,w,H,L,c,yaw);
+    const box=(d,h,u,w,H,L,c)=>g.box(p.x+p.rx*d+p.tx*u,p.y+h+.018,p.z+p.rz*d+p.tz*u,w,H,L,c,yaw);
     box(0,.68,0,1.68,.46,3.8,yellow);box(0,1.14,1.14,1.5,.57,1.24,yellow);
     box(0,1.14,-.38,1.42,1.43,1.64,glass);box(0,2.57,-.38,1.64,.13,1.84,yellow);
     for(const d of [-.72,.72]){
@@ -5605,23 +5605,84 @@ const WorldGen = (() => {
     }
     for(const u of [-1.32,1.32]){
       const rim=(d,i)=>{const a=i*Math.PI/9,v=u+.48*Math.cos(a);
-        return [p.x+p.rx*d+p.tx*v,p.y+.32+.48*Math.sin(a),p.z+p.rz*d+p.tz*v];};
+        return [p.x+p.rx*d+p.tx*v,p.y+.498+.48*Math.sin(a),p.z+p.rz*d+p.tz*v];};
       for(let i=0;i<18;i++){
         g.quad(rim(-.86,i),rim(.86,i),rim(.86,i+1),rim(-.86,i+1),steel);
         for(const d of [-.86,.86]){
-          const c=[p.x+p.rx*d+p.tx*u,p.y+.32,p.z+p.rz*d+p.tz*u];
+          const c=[p.x+p.rx*d+p.tx*u,p.y+.498,p.z+p.rz*d+p.tz*u];
           g.tri(c,rim(d,d>0?i+1:i),rim(d,d>0?i:i+1),black);
         }
       }
       for(const d of [-.9,.9])box(d,.42,u,.1,.52,1.12,yellow);
     }
     World.addBox(p.x,p.z,1.85,3.72,yaw,'roller');
-    for(const k of [-87,-52,42]){
+    // Направляющий щит перед ограждением и рабочие за ним.
+    const board=loc(s-24,5.88),bg=chunkAt(board.x,board.z),angle=Math.atan2(board.tx,board.tz);
+    for(const side of [-1,1]){
+      const x=board.x+board.rx*side,z=board.z+board.rz*side;
+      bg.prop.box(x,board.y,z,.22,.13,1.14,black,angle);
+      bg.prop.box(x,board.y,z,.09,1.16,.09,steel,angle);
+    }
+    for(let j=0;j<11;j++){
+      const u=(j-5)*.24;
+      bg.prop.box(board.x+u*board.rx,board.y+.48,board.z+u*board.rz,.24,.55,.13,j%2?white:col('#D52D21'),angle);
+    }
+    World.addBox(board.x,board.z,2.64,.55,angle,'barrier');
+    const arrow=Tex.signs.make('worksLeft',128,128,c=>{
+      c.fillStyle='white';c.beginPath();c.arc(64,64,62,0,7);c.fill();
+      c.fillStyle='#1458AE';c.beginPath();c.arc(64,64,57,0,7);c.fill();
+      c.strokeStyle='white';c.lineWidth=13;c.lineJoin='miter';
+      c.beginPath();c.moveTo(94,34);c.lineTo(38,90);c.moveTo(35,53);c.lineTo(35,93);c.lineTo(75,93);c.stroke();
+    });
+    arrow.shape='round';
+    bg.prop.box(board.x,board.y+.98,board.z,.09,.7,.09,steel,angle);
+    signQuad(bg,board.x-.1*board.tx,board.y+1.06,board.z-.1*board.tz,-board.tx,-board.tz,1.24,1.24,arrow);
+    // Модульные ограждения отделяют бригаду от потока.
+    for(let i=-21;i<=19;i+=2){
+      const b=loc(s+i,4.58),a=Math.atan2(b.tx,b.tz),c=(i+21)%4?white:col('#DE3723');
+      const m=chunkAt(b.x,b.z).prop;
+      m.box(b.x,b.y+.02,b.z,.52,.23,1.96,c,a);
+      m.box(b.x,b.y+.25,b.z,.32,.46,1.96,c,a);
+      m.box(b.x,b.y+.71,b.z,.25,.09,1.96,c,a);
+      World.addBox(b.x,b.z,.52,1.96,a,'barrier');
+    }
+    function worker(u,d,bent){
+      const q=loc(s+u,d),geo=chunkAt(q.x,q.z).prop,navy=col('#273346'),skin=col('#BB805B');
+      const pos=(x,h,z)=>new THREE.Vector3(q.x+x*q.rx+z*q.tx,q.y+h+.02,q.z+x*q.rz+z*q.tz);
+      const limb=(a,b,r,c,top=r)=>{
+        const v=b.clone().sub(a),m=new THREE.Matrix4().makeRotationFromQuaternion(
+          new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.clone().normalize()));
+        m.setPosition(a.clone().lerp(b,.5));geo.add(new THREE.CylinderGeometry(top,r,v.length(),9),m,c);
+      };
+      const y=bent?1.22:1.4,z=bent?-.32:0;
+      for(const k of [-1,1]){
+        const boot=pos(.17*k,.07,k*.13);
+        geo.box(boot.x,q.y+.02,boot.z,.16,.14,.32,black,Math.atan2(q.tx,q.tz));
+        const knee=pos(.14*k,.49,k*.09-.09);
+        limb(boot,knee,.082,navy,.098);limb(knee,pos(.1*k,.87,0),.097,navy,.115);
+        limb(boot.clone().lerp(knee,.52),boot.clone().lerp(knee,.66),.098,white);
+        const elbow=pos(.29*k,y-.25,z-.06),hand=pos(.07*k,y-.35+k*.16,z-.36);
+        limb(pos(.19*k,y-.05,z),elbow,.085,orange);limb(elbow,hand,.066,navy);
+        limb(hand,pos(.085*k,y-.35+k*.16,z-.45),.064,black);
+      }
+      const hip=pos(0,.8,0),neck=pos(0,y,z);
+      limb(hip,neck,.189,orange,.23);
+      for(const f of [.24,.68])limb(hip.clone().lerp(neck,f),hip.clone().lerp(neck,f+.09),.2+.042*f,white);
+      const head=pos(0,y+.16,z-.05);
+      geo.cyl(head.x,head.y-.15,head.z,.113,.14,.26,10,skin);
+      geo.cyl(head.x,head.y+.065,head.z,.18,.18,.035,12,yellow);
+      geo.cyl(head.x,head.y+.1,head.z,.152,.106,.105,12,yellow);
+      const tool=pos(-.26,.05,z-.75);
+      limb(tool,pos(.21,y+.13,z-.21),.023,col('#A47744'));
+      geo.box(tool.x,tool.y,tool.z,bent ? .65 : .28,.055,.22,steel,Math.atan2(q.tx,q.tz));
+    }
+    worker(-12,5.42,true);worker(-8,6.84,false);worker(13,6.25,true);
+    for(const k of [-158,-52,42]){
       const q=loc(s+k,8.85),ch=chunkAt(q.x,q.z),y=q.y-.21;
       const uv=Tex.signs.make('works'+k,128,128,c=>{
         c.lineJoin='round';c.lineWidth=10;c.strokeStyle='#D52321';c.fillStyle='#FFDF34';
         c.beginPath();
-        if(k===-87){c.moveTo(64,10);c.lineTo(120,111);c.lineTo(8,111);c.closePath();c.fill();c.stroke();
+        if(k===-158){c.moveTo(64,10);c.lineTo(120,111);c.lineTo(8,111);c.closePath();c.fill();c.stroke();
           c.strokeStyle='#181818';c.lineWidth=7;c.beginPath();c.moveTo(45,99);c.lineTo(59,73);c.lineTo(70,98);c.moveTo(59,73);c.lineTo(68,55);c.lineTo(76,76);c.stroke();
           c.fillStyle='#181818';c.beginPath();c.arc(73,45,6,0,7);c.fill();c.lineWidth=3;c.beginPath();c.moveTo(47,56);c.lineTo(92,99);c.stroke();
           c.beginPath();c.moveTo(75,101);c.lineTo(88,86);c.lineTo(102,101);c.fill();
@@ -5631,7 +5692,7 @@ const WorldGen = (() => {
           if(k>0)for(let i=-1;i<=1;i++){c.beginPath();c.moveTo(28+i*6,100+i*6);c.lineTo(100+i*6,28+i*6);c.stroke();}
         }
       });
-      uv.shape=k===-87?'tri':'round';
+      uv.shape=k===-158?'tri':'round';
       ch.prop.box(q.x,y,q.z,.085,2.1,.085,steel);
       signQuad(ch,q.x-.075*q.tx,y+1.43,q.z-.075*q.tz,-q.tx,-q.tz,1.18,1.18,uv);
       World.addCircle(q.x,q.z,.16,'pole');
@@ -10368,10 +10429,44 @@ const Traffic = (() => {
     if (World.inCity(x, z)) return e.kind === 'street' ? 11 : 13.5;
     return e.kind === 'hw' ? 24 : 20;
   }
+  // Пока идёт перестроение, габарит машины учитывается в обоих рядах.
+  const occupies=(c,lane)=>c.lane===lane||c.change?.to===lane;
+  const tailLength=c=>TYPES[c.type].L/2+(c.type==='semi'?11:0);
+  function worksTraffic(car,player,pc){
+    const e=car.e,d=car.s-e.works;
+    if(car.change||d< -170||d>195)return;
+    const entering=car.lane===1&&d<0;
+    if(!entering&&!(car.returnRight&&d>66))return;
+    const to=entering?0:1,front=TYPES[car.type].L/2,rear=tailLength(car);
+    for(const o of T.cars){
+      if(o===car||o.turn||o.e!==e||o.dir!==1||!occupies(o,to))continue;
+      const gap=o.s-car.s;
+      if(gap>=0){
+        if(gap<front+tailLength(o)+5+Math.max(0,car.v-o.v)*1.6)return;
+      }else if(-gap<rear+TYPES[o.type].L/2+6+Math.max(0,o.v-car.v)*1.8)return;
+    }
+    // Проверяем и тягач игрока, и заднюю часть его полуприцепа на изгибе дороги.
+    for(const c of pc){
+      if(Math.hypot(c.x-car.x,c.z-car.z)>95)continue;
+      const r=World.roadAt(c.x,c.z,12);
+      if(!r||r.e!==e||Math.abs(r.side-e.lanes[to])>c.r+1.65)continue;
+      const gap=r.s-car.s;
+      if(gap>=0?gap<front+c.r+9+Math.max(0,car.v-player.v)*1.6:
+        -gap<rear+c.r+10+Math.max(0,player.v-car.v)*2)return;
+    }
+    car.change={to,start:car.s,len:car.type==='semi'?40:32};
+  }
   function carPos(car) {
     const e = car.e, p = World.pointOnEdge(e, car.dir > 0 ? car.s : e.len - car.s);
-    const tx = p.tx * car.dir, tz = p.tz * car.dir, off = e.lanes[car.lane]-(car.dir>0&&car.lane===1?World.workShift(e,car.s):0);
-    return { x: p.x - tz * off, z: p.z + tx * off, y: p.y, tx, tz };
+    const tx=p.tx*car.dir,tz=p.tz*car.dir;
+    let off=e.lanes[car.lane],slope=0;
+    if(car.change){
+      const {start,len,to}=car.change,t=clamp((car.s-start)/len,0,1);
+      slope=(e.lanes[to]-off)*6*t*(1-t)/len;
+      off=lerp(off,e.lanes[to],smooth(0,1,t));
+    }
+    const norm=Math.sqrt(1+slope*slope);
+    return {x:p.x-tz*off,z:p.z+tx*off,y:p.y,tx:(tx-tz*slope)/norm,tz:(tz+tx*slope)/norm};
   }
   // Ищем точку вдоль дороги, включая изгибы и сквозной проезд через узлы.
   function ahead(road, forward, distance) {
@@ -10410,12 +10505,13 @@ const Traffic = (() => {
     const dir = target ? target.dir * (Math.random() < .62 ? -1 : 1) : Math.random() < .5 ? 1 : -1;
     const lane = Math.floor(Math.random() * e.lanes.length);
     const s = dir > 0 ? sEdge : e.len - sEdge;
+    if(e.works&&dir>0&&lane===1&&s>e.works-170&&s<e.works+65)return null;
     if (sEdge < e.trimA + 4 || sEdge > e.len - e.trimB - 4) return null;
     const car = { e, dir, lane, s, v: 0, turn: null, hit: 0, braking: false };
     const p = carPos(car), d = Math.hypot(p.x - px, p.z - pz);
     if (d < minD || d > maxD) return null;
     for (const o of T.cars) {
-      if (o.e === e && o.dir === dir && o.lane === lane && Math.abs(o.s - s) < 42) return null;
+      if (o.e === e && o.dir === dir && occupies(o,lane) && Math.abs(o.s - s) < 42) return null;
       if (o.e !== e && Math.hypot(o.x-p.x,o.z-p.z) < 20) return null;
     }
     let r = Math.random(), type = 'sedan';
@@ -10424,6 +10520,7 @@ const Traffic = (() => {
     car.type = type; car.color = pick(TYPES[type].pal);
     car.vmax = speedFor(e, p.x, p.z) * (type === 'semi' || type === 'lorry' || type === 'bus' ? 0.82 : 0.88 + Math.random() * 0.22);
     car.v = car.vmax * 0.8;
+    if(e.works&&dir>0&&s>e.works-125&&s<e.works+42)car.v=Math.min(car.v,40/3.6);
     Object.assign(car, p); car.h = Math.atan2(-p.tx, -p.tz);
     if (type === 'semi') { car.tcol = pick(TYPES.trailer.pal); const kx = car.x - car.tx * 0.9, kz = car.z - car.tz * 0.9; car.tkx = kx - car.tx * 9.4; car.tkz = kz - car.tz * 9.4; car.th = car.h; }
     return car;
@@ -10492,9 +10589,14 @@ const Traffic = (() => {
       const L = TYPES[car.type].L + (car.type === 'semi' ? 11 : 0);
       let gap = 99;
       const Lc = TYPES[car.type].L;
+      if(car.e.works&&car.dir===1&&!car.turn){
+        worksTraffic(car,player,pc);
+        if(car.lane===1&&!car.change&&car.s<car.e.works)
+          gap=Math.min(gap,car.e.works-97-car.s-Lc/2);
+      }
       if (!car.turn) {
         for (const o of T.cars) {
-          if (o === car || o.turn || o.e !== car.e || o.dir !== car.dir || o.lane !== car.lane) continue;
+          if (o === car || o.turn || o.e !== car.e || o.dir !== car.dir || (!occupies(o,car.lane)&&!(car.change&&occupies(o,car.change.to)))) continue;
           const d = o.s - car.s; if (d > 0 && d < gap) gap = d - (TYPES[o.type].L + Lc) / 2 - (o.type === 'semi' ? 11 : 0);
         }
         const endNode = nodeOf(car), left = car.e.len - car.s - (car.dir > 0 ? car.e.trimB : car.e.trimA);
@@ -10516,7 +10618,7 @@ const Traffic = (() => {
       }
       for (const c of pc) {
         const rx = c.x - car.x, rz = c.z - car.z, ah = rx * car.tx + rz * car.tz, lat = Math.abs(-rx * car.tz + rz * car.tx);
-        if (ah > 0 && ah < 45 && lat < 2.8) gap = Math.min(gap, ah - c.r - TYPES[car.type].L / 2);
+        if (ah > 0 && ah < 45 && (lat < 2.8 || (car.change && lat<5.1))) gap = Math.min(gap, ah - c.r - TYPES[car.type].L / 2);
       }
       let vt = car.turn ? Math.min(car.vmax, car.type === 'semi' || car.type === 'bus' ? 6.5 : car.turn.sharp ? 7 : 9) : car.vmax;
       if(car.e.works&&car.dir>0&&!car.turn){
@@ -10533,7 +10635,7 @@ const Traffic = (() => {
       if (car.turn) {
         const t = car.turn; t.t += ds / t.len;
         if (t.t >= 1) {
-          car.e = t.ne; car.dir = t.ndir; car.lane = t.nlane; car.s = t.ns; car.turn = null;
+          car.e = t.ne; car.dir = t.ndir; car.lane = t.nlane; car.returnRight=false; car.s = t.ns; car.turn = null;
           car.vmax = speedFor(car.e, car.x, car.z) * (car.type === 'semi' || car.type === 'lorry' || car.type === 'bus' ? 0.82 : 0.88 + Math.random() * 0.22);
           Object.assign(car, carPos(car));
         } else {
@@ -10545,6 +10647,9 @@ const Traffic = (() => {
         }
       } else {
         car.s += ds;
+        if(car.change&&car.s>=car.change.start+car.change.len){
+          car.lane=car.change.to;car.returnRight=car.lane===0;car.change=null;
+        }
         const sEnd = car.e.len - (car.dir > 0 ? car.e.trimB : car.e.trimA) - 2;
         if (car.s > sEnd && canEnter(car, nodeOf(car))) startTurn(car);
         else { if (car.s > sEnd) { car.s = sEnd; car.v = 0; } Object.assign(car, carPos(car)); }
@@ -14295,6 +14400,7 @@ const Main = (() => {
     if (lane.on && steer === 0 && truck.speedKmh > 40) steer = laneAssist();
     return fatigueFx(frameDt, { throttle, brake: brk, steer, handbrake: down('handbrake'), sens: Number(S.settings.steerSens) || 1, ret: Number(S.settings.steerRet) || 1 });
   }
+  let worksNotice=false;
   const cruise = { on: false, v: 0 }, lane = { on: false };
   M._input = () => gatherInput();
   function laneAssist() {
@@ -14303,7 +14409,7 @@ const Main = (() => {
     for (const n of World.nearNodes(px, pz)) if (n.discR && Math.hypot(px - n.x, pz - n.z) < n.discR + 8) return 0;
     const sgn = f.x * r.tx + f.z * r.tz > 0 ? 1 : -1, side = r.side * sgn;
     let target = r.e.lanes[0]; for (const L of r.e.lanes) if (Math.abs(L - side) < Math.abs(target - side)) target = L;
-    if(sgn>0&&target>4)target-=World.workShift(r.e,r.s);
+    if(sgn>0&&target>4&&World.workApproach(r))return 0;
     const dx = r.tx * sgn, dz = r.tz * sgn, headRight = -(dz * f.x - dx * f.z);
     return clamp(-0.3 * (side - target) - 2.6 * headRight, -0.7, 0.7);
   }
@@ -14747,6 +14853,11 @@ const Main = (() => {
       TirePrints.update(truck,dt);
       if (S.lesson) driveLesson(inp);
       const hits = Traffic.update(dt, truck);
+      const road=World.roadAt(truck.x,truck.z,12);
+      const approaching=World.workApproach(road)&&road.side>0&&road.s<road.e.works-24&&
+        road.tx*truck.forward.x+road.tz*truck.forward.z>0;
+      if(approaching&&!worksNotice)UI.toast('Ремонт на М-10 · держитесь левой полосы','warn','🚧');
+      worksNotice=approaching;
       const dmg0 = truck.damage;
       for (const e of evs) {
         if (e.kind === 'static' && e.speed > 1.2) {
