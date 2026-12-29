@@ -75,4 +75,7 @@ with sync_playwright() as pw:
     assert {"paz", "routeVan"} <= set(flow["klin"])
     assert "bus" in flow["moscow"]
     assert not {"paz", "routeVan"}.intersection(flow["night"])
+    assert "loaf" in flow["klin"]
+    assert "tipper" in flow["industrial"]
+    assert "tipper" not in flow["night"]
     browser.close()

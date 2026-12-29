@@ -23,7 +23,7 @@
     for(let i=0;i<26;i++)for(const c of sample(where,hour)){
       if(c.e.kind==='hw'){
         highway++;
-        if(['semi','lorry'].includes(c.type))trucks++;
+        if(['semi','lorry','tipper'].includes(c.type))trucks++;
       }
       const dx=city.x-c.x,dz=city.z-c.z;
       const dot=(dx*c.tx+dz*c.tz)/Math.hypot(dx,dz);
@@ -37,13 +37,15 @@
     const types=new Set();
     for(let i=0;i<20;i++)for(const c of sample(where,hour)){
       if(c.type==='paz' && c.e.kind==='street')throw Error('ПАЗ на узкой улице');
-      if(['paz','routeVan','bus'].includes(c.type))types.add(c.type);
+      if(['paz','routeVan','bus','loaf','tipper'].includes(c.type))types.add(c.type);
     }
     return [...types];
   }
   result.klin=fleet(CITY.kln,9);
   result.moscow=fleet(city,12);
   result.night=fleet(CITY.kln,2);
+  const plant=Places.sites.find(a=>a.kind==='factory');
+  result.industrial=fleet(plant,11);
   Math.random=rand;
   return result;
 }

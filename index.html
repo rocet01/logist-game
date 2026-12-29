@@ -4282,6 +4282,61 @@ const Places = (() => {
       for (const [dr, dy, dv, c] of [[0.45, 0, 0, '#9BA3A8'], [0.3, 0.1, 0.95, '#B4A27A']]) { const [px, pz] = T((u0 + u1) / 2, v + dv); b.prop.add(lying(dr, L, 10), mat(px, y + hgt + dy, pz, 0, ry, 0), col(c)); }
       for (let u = u0 + 2; u < u1; u += 8) { const [px, pz] = T(u, v + 0.45); b.prop.box(px, y, pz, 0.3, hgt - 0.45, 0.3, col('#6C7378'), ry); b.prop.box(px, y + hgt - 0.6, pz, 0.3, 0.18, 2.4, col('#6C7378'), ry); Wd.addCircle(px, pz, 0.4, 'pole'); }
     }
+    function garageRow(b,T,y,ry,hw){
+      const colors=['#5B7474','#814831','#4B6050','#8B5245','#505C6F','#706E60'].map(col);
+      const iron=col('#3C3A36'),cream=col('#E0D9BE'),front=hw+37;
+      const box=(u,h,v,w,H,d,c)=>{const [x,z]=T(u,front+v);b.prop.box(x,y+h,z,w,H,d,c,ry);};
+      // Боковой проезд примыкает к существующему въезду завода.
+      for(let i=0;i<6;i++){
+        const [x,z]=T(-7+i*4,front+3.31);
+        if(Wd.collideCircle(x,z,3.86)||Wd.accessAt(x,z,3.86)!==undefined||Math.abs(Wd.terrainH(x,z)-y)>.28)return;
+      }
+      patch(b.gravel,T,y+.081,-15.99,front-9,16,front+.1,6,col('#C4B296'));
+      for(let i=0;i<6;i++){
+        const u=-7+i*4,[x,z]=T(u,front+3.31),shade=colors[(i+Math.floor(hash2(x,z)*4))%6];
+        const h=2.91+.14*(i%3);
+        b.brick.box(x,y-.26,z,3.995,h+.26,6.6,col('#C79E86'),ry,{colW:3,floorH:2.4,flat:true});
+        box(u,h,3.32,4,.17,7.01,iron);
+        box(u,.06,-.064,3.49,2.601,.17,iron);
+        for(const s of [-1,1]){
+          box(u+s*.847,.1,-.16,1.658,2.488,.06,shade);
+          for(const height of [.4,2.24])box(u+s*1.606,height,-.202,.183,.095,.062,iron);
+        }
+        box(u,1.13,-.23,.39,.069,.07,iron);
+        box(u+.1,.997,-.238,.097,.145,.102,col('#A3906B'));
+        // Номер бокса, нарисованный трафаретом.
+        for(const [j,mask] of [6,[6,91,79,102,109,125][i]].entries())
+          for(const [bit,[a,c,vertical]] of [[0,1,0],[1,.5,1],[1,-.5,1],[0,-1,0],[-1,-.5,1],[-1,.5,1],[0,0,0]].entries())
+            if(mask&(1<<bit))box(u+1.24-j*.205-a*.075,2.13+c*.143-(vertical ? .062:.015),-.197,vertical ? .03:.153,vertical ? .135:.03,.012,cream);
+        if(i%2===0){
+          const [px,pz]=T(u-1.5,front+5);
+          b.prop.cyl(px,y+h,pz,.081,.081,.83,8,iron);
+          b.prop.cyl(px,y+h+.83,pz,.172,.03,.089,8,iron);
+        }
+        Wd.addBox(x,z,4,6.8,ry,'bld');
+      }
+    }
+    function tyreShop(b,T,y,ry,hw){
+      const metal=col('#34444B'),yellow=col('#EBB92F'),dark=col('#26272A');
+      const box=(u,h,v,w,H,d,c)=>{const [x,z]=T(u,hw+17+v);b.prop.box(x,y+h,z,w,H,d,c,ry);};
+      box(0,.02,-.043,12.99,.52,.108,metal);
+      for(const u of [-3.61,.943]){
+        box(u,.04,-.122,4.37,4.25,.18,dark);
+        for(let i=0;i<10;i++)box(u,.095+.41*i,-.231,4.1,.388,.074,i===5?yellow:metal);
+        for(let i=-1;i<=1;i++)box(u+1.16*i,2.573,-.283,1.05,.29,.05,col('#8DA4AB'));
+        for(const s of [-1,1])for(let i=0;i<6;i++)box(u+s*2.117,.16+i*.317,-.234,.135,.291,.084,i%2?dark:yellow);
+        box(u,4.38,-.19,1.39,.092,.241,col('#E8E1CF'));
+      }
+      box(4.82,.08,-.092,1.53,2.47,.202,metal);
+      box(4.82,1.22,-.202,1.18,1.11,.051,col('#78909D'));
+      box(4.28,.92,-.224,.062,.37,.08,yellow);
+      box(4.82,2.62,-.49,2.52,.152,1.16,metal);
+      for(const u of [4.29,5.35]){
+        const [px,pz]=T(u,hw+13.68);
+        for(let k=0;k<3;k++)b.prop.add(new THREE.TorusGeometry(.354,.123,8,18).rotateX(Math.PI/2),mat(px,y+.21+.245*k,pz),dark);
+        Wd.addCircle(px,pz,.48,'bld');
+      }
+    }
     function buildFactory(f) {
       const b = newB(), hw = f.e.hw, y = f.h, T = F(f.ox, f.oz, f.ry), ry = f.ry, Z = hw, ZC = Z + 112;
       const u0 = -82, u1 = 82, v0 = ZC - 62, v1 = ZC + 62, gateU = -20;
@@ -4313,6 +4368,7 @@ const Places = (() => {
       for (let k = 0; k < 6; k++) { const [px, pz] = T(-70 + k * 7, v0 + 12); b.prop.box(px, y, pz, 2.5, 2.6, 6.1, ccols[k % 5], ry + Math.PI / 2, { ao: 0.8 }); if (k % 3 === 0) b.prop.box(px, y + 2.6, pz, 2.5, 2.6, 6.1, ccols[(k + 2) % 5], ry + Math.PI / 2, { ao: 0.8 }); Wd.addBox(px, pz, 6.1, 2.5, ry, 'bld'); }
       for (let k = 0; k < 4; k++) { const [px, pz] = T(64, v0 + 6 + k * 4.5); b.prop.box(px, y, pz, 6.5, 0.3 * (3 + k % 3), 3.2, col('#B5B0A6'), ry, { ao: 0.8 }); }
       for (const [u, v2] of [[u0 + 4, v0 + 4], [u1 - 4, v0 + 4], [u0 + 4, v1 - 4], [u1 - 4, v1 - 4], [gateU + 8, v0 + 3]]) { const [px, pz] = T(u, v2); ctx.streetLight(px, y, pz, Math.sin(ry), Math.cos(ry), chunkAt(px, pz)); }
+      garageRow(b,T,y,ry,hw);
       flush(b, f.x, f.z, 220);
     }
 
@@ -4328,16 +4384,19 @@ const Places = (() => {
     function buildCafe(c) {
       const b = newB(), hw = c.e.hw, T = F(c.ox, c.oz, c.ry), ry = c.ry, y = c.h, K = CAFE[c.type], sn = Math.sin(ry), cs = Math.cos(ry);
       patch(b.gravel, T, y + 0.08, -24, hw + 0.6, 24, hw + 15.5, 8, col('#CDBFA6'));
-      const [x, z] = T(0, hw + 21.5), w = K.style === 'white' ? 18 : 13, d = 9, H = 3.6;
+      if(K.style==='shed')patch(b.conc,T,y+.095,-6.53,hw+15.48,6.53,hw+17.02,6);
+      const [x, z] = T(0, hw + 21.5), w = K.style === 'white' ? 18 : 13, d = 9, H = K.style==='shed'?4.73:3.6;
       if (K.style === 'wood') b.logs.box(x, y - 0.3, z, w, H + 0.3, d, col('#E8D6C0'), ry, { noTop: true, colW: 4, floorH: 3.6, flat: true });
-      else if (K.style === 'shed') b.shed.box(x, y - 0.3, z, w, H + 0.9, d, col('#D9DDE0'), ry, { noTop: true, colW: 4, floorH: 4, flat: true });
+      else if (K.style === 'shed') b.shed.box(x, y - 0.3, z, w, H + 0.3, d, col('#D9DDE0'), ry, { noTop: true, colW: 4, floorH: 4, flat: true });
       else b.facade[K.style].box(x, y - 0.3, z, w, H + 0.3, d, col('#ffffff'), ry, { noTop: true, colW: 12.8, floorH: 12, flat: true });
       if (K.style === 'wood') b.roof.gable(x, y + H, z, w + 1, d + 1.2, 2.2, col('#6B3B32'), ry, col('#8A6A4A'));
       else { b.roof.box(x, y + H, z, w + 0.4, 0.45, d + 0.4, col('#5E666D'), ry); }
       let [px, pz] = T(-2, hw + 21.5 - d / 2 - 0.04);
-      b.glass.box(px, y + 0.9, pz, w * 0.45, 1.5, 0.06, col('#3E4E58'), ry);
-      [px, pz] = T(w * 0.3, hw + 21.5 - d / 2 - 0.04); b.prop.box(px, y, pz, 1.3, 2.3, 0.08, col('#4B3A2E'), ry);
-      if (K.style === 'shed') { [px, pz] = T(w * 0.05, hw + 21.5 - d / 2 - 0.05); b.prop.box(px, y, pz, 4.2, 3.6, 0.1, col('#4E5E6A'), ry); }
+      if(K.style==='shed')tyreShop(b,T,y,ry,hw);
+      else{
+        b.glass.box(px, y + 0.9, pz, w * 0.45, 1.5, 0.06, col('#3E4E58'), ry);
+        [px, pz] = T(w * 0.3, hw + 21.5 - d / 2 - 0.04); b.prop.box(px, y, pz, 1.3, 2.3, 0.08, col('#4B3A2E'), ry);
+      }
       // вывеска на крыше
       const uv = textSign('cafe_' + c.type, 320, 100, K.bg, K.fg, [[K.t, 46, 38], [K.sub, 22, 78]], K.fg);
       [px, pz] = T(0, hw + 21.5 - d / 2 + 0.8);
@@ -4345,8 +4404,7 @@ const Places = (() => {
       for (const s of [-1, 1]) { const q = T(s * 2.8, hw + 21.5 - d / 2 + 0.9); b.prop.box(q[0], y + H - 0.2, q[1], 0.14, top - y - H + 1.6, 0.14, col('#4a4f55')); }
       ctx.signQuad({ sign: b.sign, prop: b.prop }, px, top + 0.3, pz, -sn, -cs, 8, 2.5, uv);
       // столики под навесом / шины
-      if (K.style === 'shed') { for (let k = 0; k < 6; k++) { [px, pz] = T(9 + (k % 2) * 1.0, hw + 15.5 + Math.floor(k / 2) * 0.01); b.prop.add(new THREE.TorusGeometry(0.42, 0.17, 6, 12).rotateX(Math.PI / 2), mat(px, y + 0.17 + Math.floor(k / 2) * 0.34, pz), col('#1E1E1E')); } }
-      else for (const s of [-1, 1]) { [px, pz] = T(s * 7.5, hw + 15.2); b.planks.box(px, y + 0.7, pz, 2.0, 0.08, 0.9, col('#9C7A55'), ry, {}); for (const q of [-0.65, 0.65]) { const [qx, qz] = T(s * 7.5, hw + 15.2 + q); b.planks.box(qx, y + 0.4, qz, 2.0, 0.06, 0.3, col('#8C6A45'), ry, {}); } }
+      if (K.style !== 'shed') for (const s of [-1, 1]) { [px, pz] = T(s * 7.5, hw + 15.2); b.planks.box(px, y + 0.7, pz, 2.0, 0.08, 0.9, col('#9C7A55'), ry, {}); for (const q of [-0.65, 0.65]) { const [qx, qz] = T(s * 7.5, hw + 15.2 + q); b.planks.box(qx, y + 0.4, qz, 2.0, 0.06, 0.3, col('#8C6A45'), ry, {}); } }
       { const [lx2, lz2] = T(-23, hw + 2.2); ctx.streetLight(lx2, y, lz2, cs, -sn, chunkAt(lx2, lz2)); }
       Wd.addBox(x, z, w, d, ry, 'bld');
       // стоянка у кафе — место для отдыха (в мотеле — номер, в шиномонтаже — замена колеса)
@@ -10985,6 +11043,37 @@ const Traffic = (() => {
       }));
     }
     const win=(a,b,lo,hi)=>[[a,lo],[a,hi],[b,hi],[b,lo]];
+    // Бескапотный фургон с раздельным лобовым стеклом и распашными дверями.
+    makeType('loaf',{W:1.94,Ltot:4.54,r:.37,bot:.47,yb:1.25,yr:2.08,tumble:.063,taper:.066,tw:.225,
+      wheels:[1.29,-1.01],bevel:.099,roundLights:true,lightY:.98,tailY:.88,tlw:.143,tailIn:.225,grille:false,
+      pal:['#768069','#53634E','#B5B7A9','#7D887C','#B9C8C0'],
+      top:[[-2.16,.47],[-2.15,1.8],[-1.84,2.015,[-2.14,2.013]],[1.57,2.015],[1.94,1.863,[1.85,2.02]],[2.13,1.277],[2.16,.87],[2.15,.47]],
+      glass:[[[2.121,1.3],[1.956,1.813]],[[-2.15,1.76],[-2.15,1.32]]],
+      side:[[[1.89,1.29],[1.75,1.79],[.98,1.79],[.98,1.29]],win(.754,.041,1.324,1.762),win(-.17,-.9,1.324,1.762),win(-1.106,-1.82,1.324,1.762)],
+      extra:(d,k)=>{
+        const front=-k.fr,rear=-k.rr,iron=col('#333935');
+        d.box(0,.77,front-.004,.894,.385,.054,iron);
+        for(let i=-4;i<=4;i++)d.box(.092*i,.799,front-.034,.041,.318,.018,k.G);
+        d.box(0,1.073,front-.046,.21,.027,.034,k.CH);
+        rod(d,[0,1.27,-2.254],[0,1.838,-2.072],.023,iron);
+        d.box(0,.56,rear+.014,.02,1.33,.042,iron);
+        d.box(.126,1.11,rear+.044,.16,.04,.04,k.CH);
+        for(const s of [-1,1]){
+          for(const [g,r,depth,c] of [[d,.149,0,iron],[d,.125,.034,k.CH],[k.head,.101,.053,col('#FFF1C9')]])
+            g.add(new THREE.CylinderGeometry(r,r,.034,16),mat(s*.651,.985,front-depth,Math.PI/2),c);
+          rod(d,[s*.12,1.31,-2.275],[s*.671,1.458,-2.216],.012,iron);
+          d.box(s*.965,.87,-.874,.026,.91,.022,iron);
+          d.box(s*.973,1.117,-1.034,.035,.039,.157,k.CH);
+          d.box(s*.948,1.901,0,.052,.045,3.74,iron);
+          d.box(s*.985,.413,-.15,.15,.059,1.23,iron);
+          d.box(s*1.069,1.41,-1.77,.096,.233,.116,iron);
+          rod(d,[s*.86,1.364,-1.73],[s*1.077,1.426,-1.77],.019,iron);
+          for(let i=0;i<5;i++)d.box(s*.966,.84+i*.055,1.308,.035,.024,.371,iron);
+          for(const h of [.814,1.58])d.box(s*.65,h,rear+.025,.125,.044,.049,iron);
+        }
+        d.box(.975,.53,.046,.026,.72,.023,iron);
+        d.box(.98,1.089,.163,.029,.04,.16,k.CH);
+      }});
     makeType('paz',{W:2.49,Ltot:7.1,r:.47,bot:.55,yb:1.45,yr:2.94,tumble:.025,taper:.013,
       tw:.28,wheels:[1.62,-1.98],dual:true,big:true,roundLights:true,grille:false,
       lightY:.97,tailY:1.08,tlw:.21,bevel:.105,pal:['#F0E6C8','#E4D7B8','#F7F2DD'],
@@ -11133,6 +11222,44 @@ const Traffic = (() => {
             d.box(side*.7,1.22,axle+dz,.34,.14,.12,yellow);
         }
         for(let j=0;j<4;j++)d.box(0,1.4+j*.3,-1.46,2.16,.072,.075,yellow);
+      }});
+    // Трёхосный самосвал с открытым кузовом и козырьком над кабиной.
+    makeType('tipper',{Ltot:7.26,W:2.46,r:.527,bot:.92,yb:1.78,yr:3.01,tumble:.031,taper:.026,tw:.39,
+      wheels:[2.62,-1.23,-2.58],dual:true,big:true,lightY:1.098,tailY:.89,lightIn:.37,grille:false,
+      pal:['#E36C22','#B74627','#E19E38','#35769A'],top:cab(1.75),
+      glass:[[[3.409,1.776],[3.336,2.638]]],side:[[[3.22,1.8],[3.141,2.63],[2.032,2.63],[2.032,1.8]]],
+      extra:(d,k)=>{
+        const bed=col('#AC4523'),rail=col('#D96832'),iron=col('#343638');
+        d.box(0,.725,.05,1.36,.352,6.89,iron);
+        d.box(0,1.117,.971,2.405,.222,5.165,iron);
+        d.box(0,1.21,-3.507,1.89,.48,.093,k.DK);
+        for(let i=0;i<5;i++)d.box(0,1.24+i*.09,-3.563,1.805,.031,.019,iron);
+        d.box(0,1.756,-3.458,.056,.932,.112,k.DK);
+        d.box(0,1.332,-1.471,2.487,1.864,.154,bed);
+        d.box(0,3.177,-2.12,2.508,.138,1.56,rail);
+        d.box(0,1.328,3.484,2.438,1.346,.138,bed);
+        d.box(0,.512,3.431,2.285,.155,.183,iron);
+        for(let i=-2;i<=2;i++)d.box(i*.505,1.34,3.576,.096,1.289,.092,rail);
+        for(const s of [-1,1]){
+          d.box(s*1.16,1.304,1.02,.123,1.36,4.98,bed);
+          for(const h of [1.346,2.58])d.box(s*1.192,h,1.02,.133,.114,5.113,rail);
+          for(let i=0;i<7;i++)d.box(s*1.239,1.432,-1.37+i*.8,.068,1.164,.127,rail);
+          for(const axle of [2.62,-1.23,-2.58])for(let i=0;i<8;i++){
+            const a=i*Math.PI/4;
+            d.add(new THREE.CylinderGeometry(.039,.039,.026,7),mat(s*1.22,.527+.237*Math.cos(a),-axle+.237*Math.sin(a),0,0,Math.PI/2),iron);
+          }
+          d.box(s*1.34,2.059,-3.168,.137,.417,.147,iron);
+          d.box(s*1.236,2.384,-3.17,.244,.049,.06,iron);
+          d.box(s*.99,.741,.976,.297,.17,4.77,iron);
+          d.box(s*.974,.311,3.22,.492,.749,.073,k.DK);
+          k.tail.box(s*.966,.838,3.49,.34,.144,.046,col('#E8201A'));
+          d.box(s*.91,.61,-.349,.486,.51,1.076,k.CH);
+          d.box(s*.718,2.89,-3.31,.218,.096,.134,col('#EB9A21'));
+        }
+        for(let i=0;i<9;i++){
+          const h=.61+.13*Math.sin(i*8);
+          d.add(new THREE.IcosahedronGeometry(1,0),mat(.34*Math.sin(i*5),2.21,-.71+.416*i,0,i,0,.717,h,.616),col(i%2?'#77736A':'#8C887D'));
+        }
       }});
     makeType('lorry', { Ltot: 7.1, W: 2.5, r: 0.52, bot: 0.95, yb: 2.0, yr: 3.0, tumble: 0.03, taper: 0.03, tw: 0.36, wheels: [2.95, -1.25, -2.6], dual: true, big: true, lightY: 1.08, tailY: 0.95, lightIn: 0.3, pal: PAL.truck, grille: true, grilleH: 0.4, mirror: [3.1, 2.3],
       top: cab(1.75), glass: [[[3.42, 1.75], [3.3, 2.62]]], side: [[[3.25, 1.8], [3.15, 2.6], [2.45, 2.62], [2.45, 1.8]]],
@@ -11416,6 +11543,11 @@ const Traffic = (() => {
         else if(type==='sedan' && city.id==='kln' && e.kind!=='street' && chance<.18)type='paz';
       }
     }
+    if(type==='van'||type==='lorry'){
+      const nearPlant=Places.sites.some(a=>a.kind==='factory' && (a.x-p.x)**2+(a.z-p.z)**2<450*450);
+      if(type==='lorry' && e.kind!=='street' && Math.random()<(nearPlant ? .72:.22)*(1-flow.night))type='tipper';
+      else if(type==='van' && Math.random()<(World.inCity(p.x,p.z) ? .14:.49))type='loaf';
+    }
     // Ночью на трассах реже встречаются легковые, доля дальнобойщиков растёт.
     if(e.kind==='hw' && flow.night && Math.random()<.30*flow.night)
       type=Math.random()<.75?'semi':'lorry';
@@ -11429,7 +11561,7 @@ const Traffic = (() => {
     return car;
   }
 
-  const BIG = { semi: 1, lorry: 1, bus: 1, paz: 1 };
+  const BIG = { semi: 1, lorry: 1, bus: 1, paz: 1, tipper: 1 };
   const nodeOf = car => World.nodeById[car.dir > 0 ? car.e.b : car.e.a];
   // траектория поворота: квадратичная кривая с опорой в центре перекрёстка, сдвинутой на полосы въезда и выезда.
   // Так машина огибает угол по своей полосе и не срезает бордюр (старая опора у хорды заезжала на тротуар)
