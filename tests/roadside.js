@@ -32,6 +32,17 @@
    if(i>2 && World.unpavedHeight(q.x,q.z)===undefined)return false;
    return !prev||Math.abs(q.h-prev.h)<.18*Math.hypot(q.x-prev.x,q.z-prev.z);
  }));
+ const mall=Places.villages.find(v=>v.mall).mall;
+ const mallClear=(u,d)=>{
+   const {x,z}=mall.T(u,d);
+   return World.groundAt(x,z).surf==='road'&&!World.collideCircle(x,z,2)&&!World.isWater(x,z,-.5);
+ };
+ for(let d=1;d<=41;d++)if(!mallClear(0,d))throw Error('Ухова '+d);
+ for(let u=-58;u<=0;u++)if(!mallClear(u,14.5))throw Error('ТРЦ '+u);
+ for(const [u,d] of mall.outline){
+   const {x,z}=mall.T(u,d);
+   if(World.isWater(x,z,-.5))throw Error('ТРЦ пересекает реку');
+ }
  const clear=fields&&streets.every(rows=>rows.every(q=>
    !World.collideCircle(q.x,q.z,3.25)&&World.groundAt(q.x,q.z).surf==='road'));
  const [school,,,,extension,festival,club,nova,olympic,industrial,access]=streets;
