@@ -1,5 +1,40 @@
 ()=>{const truck=Main.debug().truck;
  if(!truck.trailer)truck.attachTrailer('products','СеверТранс',Main.debug().scene,9);
+ // Въезды на фермы и бетонный двор после расстановки техники и оград.
+ const farms=Places.sites.filter(f=>f.kind==='farm');
+ const mapped=new Set();
+ for(const f of farms){
+   const {rows,paved,source}=f.drive;
+   if(source){
+     if(!source.area||!source.node||mapped.has(source.way))throw Error('Привязка подъезда '+f.e.a);
+     mapped.add(source.way);
+   }
+   const at=(u,d)=>Places.at(f.e,f.s,f.sg,f.e.hw+d,u);
+   for(const [p,d,h] of [[rows[0],0,f.oy],[rows.at(-1),32,f.h+.09]]){
+     const q=at(0,d);
+     if(Math.hypot(q.x-p.x,q.z-p.z)>.01||Math.abs(h-p.h)>.01)throw Error('Стык фермы '+f.e.a);
+   }
+   for(const [i,p] of rows.entries()){
+     const a=rows[i-1],next=rows[i+1];
+     if(a&&next&&Math.hypot(next.x-2*p.x+a.x,next.z-2*p.z+a.z)*p.w>.66)
+       throw Error('Излом кромки подъезда '+f.e.a);
+     if(World.collideCircle(p.x,p.z,2.7)||World.isWater(p.x,p.z,-.4)||
+        (i>0&&i<rows.length-1&&World.groundAt(p.x,p.z).surf!==(paved?'road':'dirt'))||
+        (a&&Math.abs(p.h-a.h)>.13*Math.hypot(p.x-a.x,p.z-a.z)))
+       throw Error('Подъезд к ферме '+f.e.a+' '+i);
+   }
+   for(const [l,r,a,b] of f.yard)for(let u=l+.5;u<r;u+=2)for(let d=a+.5;d<b;d+=2){
+     const {x,z}=at(u,d),g=World.groundAt(x,z);
+     if(g.surf!=='road'||Math.abs(g.h-f.h-.09)>.01||World.terrainH(x,z)>f.h+.07||World.unpavedHeight(x,z)!==undefined)
+       throw Error('Покрытие фермы '+f.e.a+' '+u+' '+d);
+   }
+   for(let d=40;d<=62;d+=2){
+     const p=at(0,d);
+     truck.placeAt(p.x,p.z,f.ry+Math.PI);
+     if(truck.circles().some(q=>World.collideCircle(q.x,q.z,q.r)))throw Error('Двор фермы '+f.e.a);
+   }
+ }
+ if(farms.length!==23||mapped.size<18)throw Error('Потеряны подъезды к фермам');
  const cafes=Places.sites.filter(a=>a.kind==='cafe');
  let road=0,spot=0,blocked=[],gasBlocked=[],onPad=0;
  for(const [i,c] of cafes.entries()){
@@ -151,5 +186,5 @@
    meets(nova.at(-1),tracks[3][0]) &&
    meets(club.at(-1),festival.at(-1)) && streets.slice(2,4).every(rows=>[rows[0],rows.at(-1)].every(q=>
    streets.slice(0,2).some(line=>line.some(p=>Math.hypot(p.x-q.x,p.z-q.z)<.01))));
- return {clear,joined,road,spot,total:cafes.length,blocked,gasBlocked,onPad,gas:World.pads.filter(p=>p.roadside).length,atlas:[Tex.signs.y+Tex.signs.rowH,Tex.signs.h]}
+ return {farms:farms.length,mappedFarms:mapped.size,clear,joined,road,spot,total:cafes.length,blocked,gasBlocked,onPad,gas:World.pads.filter(p=>p.roadside).length,atlas:[Tex.signs.y+Tex.signs.rowH,Tex.signs.h]}
 }

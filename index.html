@@ -3121,6 +3121,10 @@ const World = (() => {
   };
   W.registerTrack=function(rows,name,osm=null,paved=false){
     W.tracks.push({rows,name,osm,paved});
+    W.indexSurface(rows,paved);
+  };
+  // Площадки имеют покрытие, но не добавляют на карту фиктивную дорогу.
+  W.indexSurface=function(rows,paved){
     for(let i=1;i<rows.length;i++){
       const a=rows[i-1],b=rows[i],r=Math.max(a.w,b.w);
       dirtGrid.insert({a,b,paved},Math.min(a.x,b.x)-r,Math.min(a.z,b.z)-r,Math.max(a.x,b.x)+r,Math.max(a.z,b.z)+r);
@@ -3130,10 +3134,15 @@ const World = (() => {
     let best=Infinity,h;
     for(const {a,b,paved} of dirtGrid.query(x,z,margin,dirtList)){
       const q=segClosest(x,z,a.x,a.z,b.x,b.z);
-      if(q.d>=best || q.d>lerp(a.w,b.w,q.t)+margin) continue;
+      if((q.d>=best && !a.yard) || q.d>lerp(a.w,b.w,q.t)+margin) continue;
       const dx=b.x-a.x,dz=b.z-a.z;
       const along=(x-a.x)*dx+(z-a.z)*dz;
       if((a.first && along<0)||(b.last && along>dx*dx+dz*dz)) continue;
+      // Внутри двора бетон перекрывает закруглённые торцы грунтовки.
+      if(a.yard){
+        if(surface)surface.paved=true;
+        return a.h;
+      }
       best=q.d;h=lerp(a.h,b.h,q.t);
       if(a.contour&&b.contour)h=Math.max(h,terrainH(x,z)+.09);
       if(surface)surface.paved=paved;
@@ -3574,7 +3583,7 @@ const Places = (() => {
           const h = W.Bp(q.x, q.z);
           P.sites.push(site({ kind: 'farm', e, s, sg, x: q.x, z: q.z, r: 85, h, name: FARMS[P.sites.length % FARMS.length] }, q));
           addCircle(q.x, q.z, 80, h, 'f');
-          for (let lz = hw + 2; lz < hw + 42; lz += 8) { const t = at(e, s, sg, lz); addCircle(t.x, t.z, 9, lerp(t.p.y - 0.1, h, (lz - hw) / 42), 'f', 8, 0.5); }
+          for (let lz = hw + 2; lz < hw + 42; lz += 8) { const t = at(e, s, sg, lz); addCircle(t.x, t.z, 9, lerp(t.p.y - 0.1, h, smooth(0,18,lz-hw)), 'f', 8, 0.5); }
           s += 1800 + R() * 1400;
         } else s += 70;
       }
@@ -4943,7 +4952,15 @@ const Places = (() => {
     }
     function buildFarm(f) {
       const b = newB(), hw = f.e.hw, y = f.h, T = F(f.ox, f.oz, f.ry), ry = f.ry, Z = hw;
-      patch(b.conc, T, y + 0.09, -36, Z + 32, 36, Z + 62, 12);
+      // Бетонные плиты с узкими швами. Общий контур для травы и физики.
+      f.yard=[[-36,36,32,62],[-36,30,62,71],[21,30,71,104]];
+      for(const [left,right,start,end] of f.yard){
+        patch(b.conc,T,y+.072,left,Z+start,right,Z+end,12,col('#716C61'));
+        for(let u=left;u<right;u+=6)for(let d=start;d<end;d+=5){
+          const shade=.86+.14*hash2(u,d,17);
+          patch(b.conc,T,y+.09,u+.024,Z+d+.024,Math.min(u+6,right)-.024,Z+Math.min(d+5,end)-.024,12,mulc(WHITE,shade),false);
+        }
+      }
       cowshed(b, T, -8, Z + 77, y, ry, 58, 12); cowshed(b, T, -8, Z + 100, y, ry, 58, 12);
       silo(b, T(34, Z + 72), y, 3.1, 15); silo(b, T(41.5, Z + 72), y, 3.1, 15);
       waterTower(b, T(-46, Z + 50), y);
@@ -4974,9 +4991,38 @@ const Places = (() => {
         }
       }
       for (let k = 0; k < 9; k++) { const u = lerp(pu0 + 4, pu1 - 4, R()), v2 = lerp(pv0 + 4, pv1 - 4, R()), [cx, cz] = T(u, v2); cow(b, cx, ph(u, v2), cz, R() * 6.28); }
+      for(const [left,right,start,end] of f.yard){
+        const slab=[start,end].map((d,i)=>{
+          const [x,z]=T((left+right)/2,Z+d);
+          return {x,z,w:(right-left)/2,h:y+.09,first:i===0,last:i===1,yard:true};
+        });
+        Wd.indexSurface(slab,true);
+      }
+      // Ворота со стороны двора, под козырьком.
+      const facade=(u,h,d,w,H,D,c,g=b.prop)=>{
+        const [x,z]=T(u,Z+d);
+        g.box(x,y+h,z,w,H,D,col(c),ry);
+      };
+      for(const u of [-23,7]){
+        facade(u,0,70.91,5.5,3.55,.22,'#E8E4D4');
+        for(const side of [-1,1]){
+          facade(u+1.24*side,.1,70.79,2.44,3.18,.16,'#416C64');
+          for(let i=0;i<5;i++)facade(u+(.3+i*.47)*side,.17,70.69,.045,3.04,.06,'#32524E');
+          facade(u+side*.24,1.36,70.63,.09,.48,.09,'#D6D9CE');
+        }
+        facade(u,3.55,70.4,6,.14,1.68,'#657071');
+        facade(u,3.44,70.1,1.2,.11,.22,'#FAD9A0',b.lamp);
+      }
+      // Столбики за кромкой, чтобы ночью было видно ширину проезда.
+      for(const side of [-1,1]){
+        const [x,z]=T(side*6.7,Z+31);
+        b.prop.box(x,y-.18,z,.22,1.18,.22,col('#EFE7D5'),ry);
+        b.prop.box(x,y+.71,z,.23,.24,.23,col('#353939'),ry);
+        b.lamp.box(x-Math.sin(ry)*.12,y+.79,z-Math.cos(ry)*.12,.14,.09,.025,col('#FFAC48'),ry);
+      }
       // вывеска хозяйства
       const uv = textSign('farm_' + f.name, 320, 90, '#2E6B45', '#FFFFFF', [[f.name, 34, 45]], '#FFFFFF');
-      const [sx, sz] = T(5.5, Z + 3.5); signBoard(b, sx, f.oy + 1.4, sz, -Math.sin(ry), -Math.cos(ry), 3.6, 1.0, uv, 2, f.oy - 0.4);
+      const [sx, sz] = T(8.2, Z + 3.5); signBoard(b, sx, f.oy + 1.4, sz, -Math.sin(ry), -Math.cos(ry), 3.6, 1.0, uv, 2, f.oy - 0.4);
       for (let k = 0; k < 8; k++) { const [tx, tz] = T(-40 + k * 11 + R() * 4, Z + 125 + R() * 6); P.trees.push({ kind: R() < 0.7 ? 'birch' : 'oak', x: tx, z: tz, s: 0.9 + R() * 0.3 }); }
       flush(b, f.x, f.z, 160);
     }
@@ -7032,6 +7078,64 @@ const WorldGen = (() => {
       (v.fieldRoads||=[]).push({osm,node,highway,s,side,surface});
     }
   }
+  // OSM: контур хозяйства, подъезд и начальный узел. Боковые отклонения
+  // от хорды через каждые 4 м после подгонки к существующим площадкам.
+  const farmAccess=[
+    {"a":"msk@j5","b":"j5","s":531,"area":1536146721,"way":1551039545,"node":2421998899,"surface":"","offsets":[-1.13,-2.26,-3.18,-2.44,-1.69,-0.49,0.38]},
+    {"a":"msk@j2","b":"j2","s":560,"area":383350996,"way":729105228,"node":11258490219,"surface":"","offsets":[-0.05,-0.11,-0.16,-0.21,-0.27,-0.32,-0.23]},
+    {"a":"j5","b":"j2","s":757,"area":84528233,"way":1311675878,"node":873623913,"surface":"concrete","offsets":[-0.61,-0.52,-0.43,-0.35,-0.26,-0.17,-0.09]},
+    {"a":"j7","b":"split6","s":298,"area":406907106,"way":406907108,"node":4089487436,"surface":"","offsets":[1.0,2.01,3.01,3.49,3.7,2.7,1.35]},
+    {"a":"split6","b":"j5","s":86,"area":1492120801,"way":1223169497,"node":11345999522,"surface":"","offsets":[-0.21,-0.41,-0.62,-0.62,-0.46,-0.31,-0.15]},
+    {"a":"split10","b":"tuma","s":530,"area":806955501,"way":806955478,"node":7546149624,"surface":"","offsets":[-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0]},
+    {"a":"split14","b":"ivn","s":76,"area":1293037272,"way":59575886,"node":738944866,"surface":"","offsets":[0.0,0.0,0.0,0.0,0.0,0.0,0.0]},
+    {"a":"rzv","b":"split18","s":814,"area":801677678,"way":878125592,"node":1258132592,"surface":"","offsets":[0.0,0.0,0.0,0.0,0.0,0.0,0.0]},
+    {"a":"split13","b":"tj11","s":581,"area":684523641,"way":684523651,"node":6411697850,"surface":"","offsets":[-1.94,-3.94,-5.94,-7.94,-7.17,-4.78,-2.39]},
+    {"a":"tj17","b":"split11","s":394,"area":1047125533,"way":764258735,"node":7139999639,"surface":"","offsets":[-1.62,-2.2,-2.57,-2.96,-3.19,-3.25,-2.4]},
+    {"a":"split9","b":"tj35","s":406,"area":385733738,"way":696811452,"node":6543963460,"surface":"","offsets":[-0.14,-0.41,-0.48,-0.55,-0.57,-0.59,-0.54]},
+    {"a":"tj42","b":"split9","s":796,"area":261240988,"way":396740906,"node":3995677881,"surface":"ground","offsets":[-0.46,-0.78,-2.33,-5.1,-5.72,-4.24,-2.12]},
+    {"a":"tj55","b":"x_kos","s":1183,"area":1159403025,"way":327211448,"node":854523152,"surface":"","offsets":[-0.02,-0.04,-0.06,-0.07,-0.09,-0.1,-0.08]},
+    {"a":"tj69","b":"x_smo","s":344,"area":584833037,"way":584833011,"node":689323929,"surface":"ground","offsets":[1.76,2.77,2.58,2.34,1.75,1.16,0.58]},
+    {"a":"srp","b":"split3","s":539,"area":658381147,"way":1315290512,"node":12174558578,"surface":"gravel","offsets":[0.24,0.36,0.41,0.44,0.58,0.63,0.52]},
+    {"a":"mzh","b":"split16","s":466,"area":277513279,"way":756327779,"node":5849585907,"surface":"asphalt","offsets":[0.41,0.75,0.79,0.71,0.59,0.46,0.34]},
+    {"a":"ugl","b":"split13","s":769,"area":246745769,"way":246745730,"node":2537465228,"surface":"","offsets":[-0.08,-0.17,-0.25,-0.24,-0.09,0.06,0.08]},
+    {"a":"tvr","b":"x_spb","s":1303,"area":385249306,"way":376081057,"node":3794331013,"surface":"","offsets":[0.08,0.11,0.14,0.12,-0.4,-0.92,-1.44]}
+  ];
+  function farmDrive(f){
+    const {e,s,sg,h}=f;
+    const source=farmAccess.find(t=>t.a===e.a&&t.b===e.b&&Math.abs(t.s-s)<1);
+    const apron=h+.09,rows=[];
+    const offsets=[0,...(source?.offsets||[0,0,0,0,0,0,0]),0];
+    // Шаг 1 м. Удерживаем оба торца перпендикулярно краям площадок.
+    const u=Array.from({length:33},(_,i)=>{
+      const k=Math.min(7,Math.floor(i/4));
+      return lerp(offsets[k],offsets[k+1],i/4-k);
+    });
+    const width=i=>3.2+3.1*(1-smooth(0,10,i))+2.6*smooth(24,32,i);
+    // Плавный вход и выход. Не даём внутренней кромке сложиться
+    // на сжатых поворотах, особенно рядом с широкой горловиной.
+    for(let i=0;i<=32;i++)u[i]*=smooth(1,12,i)*smooth(1,12,32-i);
+    for(let pass=0;pass<8;pass++){
+      const prev=u.slice();
+      for(let i=2;i<=30;i++)u[i]=(prev[i-1]+2*prev[i]+prev[i+1])/4;
+    }
+    let scale=1;
+    for(let i=1;i<32;i++){
+      const bend=Math.abs(u[i-1]-2*u[i]+u[i+1])*width(i);
+      if(bend>.65)scale=Math.min(scale,.65/bend);
+    }
+    for(let i=0;i<=32;i++)u[i]*=scale;
+    for(let i=0;i<=32;i++){
+      const {x,z}=Places.at(e,s,sg,e.hw+i,u[i]);
+      const raw=World.terrainH(x,z)+.095;
+      const y=lerp(f.oy,lerp(raw,apron,smooth(24,32,i)),smooth(0,10,i));
+      rows.push({x,z,h:y,w:width(i)});
+    }
+    dirtJunction(e,s,sg,6.3);
+    const paved=['asphalt','concrete','paved'].includes(source?.surface);
+    if(paved)pavedStreet(rows,f.name,source.way,source.surface==='concrete'?'conc':'asph');
+    else dirtRibbon(rows,f.name,source?.way);
+    f.drive={rows,source,paved};
+  }
   function buildTracks(){
     const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
     // OSM 1548944691 (grade5), первый узел общий с Деловой улицей.
@@ -7066,16 +7170,7 @@ const WorldGen = (() => {
     }
     dirtJunction(e,s,-1,6.5);
     dirtRibbon(rows,'Боровлёво-2');
-    for(const farm of Places.sites) if(farm.kind==='farm'){
-      const drive=[],{e,s,sg,h}=farm;
-      for(let i=0;i<=16;i++){
-        const {x,z}=Places.at(e,s,sg,e.hw+i*2);
-        const ground=W.terrainH(x,z)+.1;
-        drive.push({x,z,w:i===0?5:2.9,h:lerp(farm.oy,lerp(h+.09,ground,smooth(0,3,16-i)),smooth(0,3,i))});
-      }
-      dirtJunction(e,s,sg,5);
-      dirtRibbon(drive,'Ферма');
-    }
+    for(const farm of Places.sites)if(farm.kind==='farm')farmDrive(farm);
     // Отдельные планы двух посёлков на М-10 и проверенные съезды на остальных участках.
     for(const village of Places.villages){
       const {e}=village;
@@ -15381,6 +15476,13 @@ const MapView = (() => {
       for(const {rows,paved} of World.tracks){
         g.strokeStyle=paved?'#F9F8F4':'#B2946C';
         g.beginPath();for(const q of rows)g.lineTo(q.x,q.z);g.stroke();
+      }
+      for(const f of Places.sites){
+        if(f.kind!=='farm'||f.x<x0-95||f.x>x1+95||f.z<z0-95||f.z>z1+95)continue;
+        g.save();g.translate(f.ox,f.oz);g.rotate(-f.ry);
+        g.fillStyle='#C9C7BD';
+        for(const [l,r,a,b] of f.yard)g.fillRect(l,f.e.hw+a,r-l,b-a);
+        g.restore();
       }
       for(const r of Places.rest||[]){
         if(r.x<x0-30||r.x>x1+30||r.z<z0-30||r.z>z1+30)continue;
