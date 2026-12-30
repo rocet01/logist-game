@@ -87,10 +87,11 @@ with sync_playwright() as pw:
     trip = page.evaluate(Path(__file__).with_name("sol_trip.js").read_text())
     print(trip)
     assert trip["finished"] and not trip["collisions"] and not trip["offPavement"], trip
-    local = page.evaluate(Path(__file__).with_name("local_traffic.js").read_text())
-    print(local)
-    assert local["entered"] and local["red"] and local["yielded"] and local["merged"], local
-    assert local["maxAngle"] < .25, local
+    for reverse in (False, True):
+        local = page.evaluate(Path(__file__).with_name("local_traffic.js").read_text(), reverse)
+        print(local)
+        assert local["entered"] and local["red"] and local["yielded"] and local["merged"], local
+        assert local["maxAngle"] < .25, local
     meeting = page.evaluate(Path(__file__).with_name("sol_trip.js").read_text(), True)
     print(meeting)
     assert meeting["finished"] and meeting["encounters"] >= 1, meeting
@@ -99,4 +100,5 @@ with sync_playwright() as pw:
     print(district)
     assert district["peak"] <= 20 and district["arrivals"] >= 2, district
     assert district["returned"] >= 2 and district["longest"] < 60, district
+    assert district["directions"] == 2 and 3 < district["closest"] < 12, district
     browser.close()

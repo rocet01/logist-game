@@ -52,9 +52,9 @@
     const err=3-t.v;
     const events=t.update(.05,{throttle:Math.min(1,Math.max(0,err)),brake:Math.min(1,Math.max(0,-err)),steer:Math.max(-1,Math.min(1,steer))});
     if(withTraffic){
-      World.signalStop=(node,e)=>e.local&&frame%600<300;
+      World.signalStop=(node,e)=>e.local&&((frame%600<300)!==e.reverse);
       for(const h of Traffic.update(.05,t))if(collisions.length<5)collisions.push([i,'car',h.part]);
-      for(const c of Traffic.cars)if(c.e.local&&dist(c,t)<12)seen.add(c);
+      for(const c of Traffic.cars)if(c.e.local&&!c.e.reverse&&dist(c,t)<12)seen.add(c);
     }
     for(const e of events)if(['static','knock'].includes(e.kind)&&collisions.length<3)collisions.push([i,e.kind,e.tag]);
     peak=Math.max(peak,Math.abs(Math.atan2(Math.sin(t.h-t.th),Math.cos(t.h-t.th))));
