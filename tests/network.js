@@ -38,12 +38,14 @@
   }
   // Проверяем после расстановки заборов, домов, опор и дорожных знаков.
   const villages=Places.villages.filter(v=>v.fieldRoads?.length);
-  const dirtWays=new Set();
-  for (const v of villages) for (const {osm,node,highway,s,side} of v.fieldRoads) {
+  const exits=new Set();
+  let paved=0;
+  for (const v of villages) for (const {osm,node,highway,s,side,surface} of v.fieldRoads) {
     const track=World.tracks.find(t=>t.osm===osm);
-    if (!node || !highway || !track || track.paved || dirtWays.has(osm))
-      throw Error('Ошибка привязки грунтовки '+osm);
-    dirtWays.add(osm);
+    if (!node || !highway || !track || track.paved!==Boolean(surface) || exits.has(osm))
+      throw Error('Ошибка привязки съезда '+osm);
+    exits.add(osm);
+    if (track.paved) paved++;
     const start=Places.at(v.e,s,side,v.e.hw), first=track.rows[0];
     if (!v.e.entries.some(a=>a.s===s&&a.side===side) ||
         Math.hypot(start.x-first.x,start.z-first.z)>.01 || Math.abs(start.p.y-first.h)>.01)
@@ -51,11 +53,11 @@
     track.rows.forEach((p,i)=>{
       const a=track.rows[i-1];
       if (World.collideCircle(p.x,p.z,2.7) || World.isWater(p.x,p.z,-.4) ||
-          (i && World.groundAt(p.x,p.z).surf!=='dirt') ||
+          (i && World.groundAt(p.x,p.z).surf!==(track.paved?'road':'dirt')) ||
           (a && Math.abs(p.h-a.h)>.131*Math.hypot(p.x-a.x,p.z-a.z)))
         throw Error('Препятствие, покрытие или уклон '+v.name+' '+osm+' на точке '+i);
     });
   }
-  if (villages.length<22 || dirtWays.size<38) throw Error('Потеряны сельские съезды');
-  return {routes,roads:World.realRoads,settlements:villages.length,dirtWays:dirtWays.size};
+  if (villages.length!==Places.villages.filter(v=>!v.zavidovo&&!v.block).length || exits.size<63 || paved<4) throw Error('Потеряны сельские съезды');
+  return {routes,roads:World.realRoads,settlements:villages.length,dirtWays:exits.size-paved,paved};
 }
