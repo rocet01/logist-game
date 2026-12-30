@@ -47,6 +47,24 @@
    const [avenue,exit,ramp,shops,parking]=[53024217,238765451,238765452,1434317034,298220024]
      .map(id=>World.tracks.find(t=>t.osm===id).rows);
    const [vol,rab,store]=[317544485,697850777,298220026].map(id=>World.tracks.find(t=>t.osm===id).rows);
+   {
+     const [east,west,link,rear,side]=[298220012,298220014,298219997,298220025,761580195]
+       .map(id=>World.tracks.find(t=>t.osm===id).rows);
+     for(const [p,rows] of [[east[0],vol],[west[0],vol],[rear[0],vol],[side[0],vol],
+                            [link[0],east],[link.at(-1),west]]){
+       if(!rows.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.01&&Math.abs(q.h-p.h)<.08))
+         throw Error('Разрыв въезда на 1-й Володарской '+p.x);
+     }
+     const {local}=sol.bath;
+     for(const p of [...east,...west,...link,...rear,...side,local(20.5,19.6),local(-11,37.6)]){
+       if(World.groundAt(p.x,p.z).surf!=='road'||World.isWater(p.x,p.z,-.4)||World.collideCircle(p.x,p.z,2))
+         throw Error('Проезд или стоянка у бани '+p.x);
+     }
+     for(const p of [local(-3,22),sol.block.at(8,425)]){
+       if(World.collideCircle(p.x,p.z,.5)?.o.tag!=='bld'||World.isWater(p.x,p.z,-.4))
+         throw Error('Застройка 1-й Володарской '+p.x);
+     }
+   }
    for(const rows of [avenue,exit,ramp,shops,parking,vol,rab,store]){
      rows.forEach((q,i)=>{
        const p=rows[i-1];

@@ -30,6 +30,12 @@
 
 Контуры корпусов взяты из OSM [88123654](https://www.openstreetmap.org/way/88123654), [250285041](https://www.openstreetmap.org/way/250285041), [250285042](https://www.openstreetmap.org/way/250285042) и [1306105875](https://www.openstreetmap.org/way/1306105875). У [въезда](https://www.openstreetmap.org/way/259880619) на частные проезды [259880621](https://www.openstreetmap.org/way/259880621), [1306105876](https://www.openstreetmap.org/way/1306105876) и [1306105877](https://www.openstreetmap.org/way/1306105877) установлен игровой шлагбаум. Фасады, высота, ворота и шлагбаум условные. Остальная застройка поселения пока создаётся генератором.
 
+#### Солнечногорск, 1-я Володарская, 46А
+
+По OpenStreetMap воспроизведены два этажа и выемка в плане [городской бани](https://www.openstreetmap.org/way/77353952). Название взято с [точки учреждения](https://www.openstreetmap.org/node/3021357410). Отделка, окна, вывеска и фонари условные. Для [дома № 13](https://www.openstreetmap.org/way/112408692) использована типовая одноэтажная модель.
+
+К [улице](https://www.openstreetmap.org/way/317544485) привязаны въезды [298220012](https://www.openstreetmap.org/way/298220012), [298220014](https://www.openstreetmap.org/way/298220014), [298220025](https://www.openstreetmap.org/way/298220025) и [761580195](https://www.openstreetmap.org/way/761580195). Два проезда соединены [перемычкой](https://www.openstreetmap.org/way/298219997). После сжатия квартала проезды разнесены для зазора у стен, [боковая](https://www.openstreetmap.org/way/298219955) и [задняя](https://www.openstreetmap.org/way/298219975) стоянки упрощены до прямоугольников. [Тротуар](https://www.openstreetmap.org/way/761580194) сдвинут от проезжей части.
+
 #### От Набережной по 1-й Володарской на Рабочую
 
 После ТЦ продолжаются участки Набережной [928898187](https://www.openstreetmap.org/way/928898187), [928898114](https://www.openstreetmap.org/way/928898114) и [697850811](https://www.openstreetmap.org/way/697850811). У [светофора](https://www.openstreetmap.org/node/249664845) можно повернуть на [1-ю Володарскую](https://www.openstreetmap.org/way/317544485). На ней перенесены [переход](https://www.openstreetmap.org/node/7115536594) и часть [тротуара](https://www.openstreetmap.org/way/219758342). К Красной ведут участки Рабочей [298219990](https://www.openstreetmap.org/way/298219990), [298219988](https://www.openstreetmap.org/way/298219988), [697850779](https://www.openstreetmap.org/way/697850779) и [697850777](https://www.openstreetmap.org/way/697850777).
