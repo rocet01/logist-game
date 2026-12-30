@@ -4191,6 +4191,66 @@ const Places = (() => {
       ctx.dome(b,x,y+25.35,z,1.09,gold);
       Wd.addBox(x,z,8.6,8.6,q.ry,'bld');
     }
+    function rabochaya(b,v){
+      const {homes,at}=v.block;
+      // Стоянка 298220040 и площадка 219758361 во дворе Красной, 105.
+      const lot=at(103,76),park=F(lot.x,lot.z,lot.ry);
+      track(b.conc,park,0,-8,4.5,6.6);
+      for(const [off,type] of [[-1.55,'lada'],[1.55,'hatch']]){
+        const [x,z]=park(off,1);
+        Wd.parked.push({x,z,h:lot.ry,y:Wd.terrainH(x,z)+.11,type});
+        Wd.addBox(x,z,1.9,4.5,lot.ry,'car');
+      }
+      const play=at(132,76),court=F(play.x,play.z,play.ry);
+      track(b.conc,court,0,-5,5,9,6,col('#E6C18A'));
+      const iron=col('#296C99'),red=col('#CF4634');
+      for(const u of [-1.35,1.35]){
+        const [x,z]=court(u,0),y=Wd.terrainH(x,z);
+        for(const side of [-1,1]){
+          const [px,pz]=court(u,side*1.1);
+          beam(b.prop,[px,Wd.terrainH(px,pz),pz],[x,y+2.8,z],.08,iron);
+        }
+        if(u<0)continue;
+        const [ax,az]=court(-u,0);
+        beam(b.prop,[ax,Wd.terrainH(ax,az)+2.8,az],[x,y+2.8,z],.09,red);
+      }
+      const ground=Wd.terrainH(play.x,play.z);
+      for(const off of [-.38,.38]){
+        const [x,z]=court(off,0);
+        beam(b.prop,[x,ground+.63,z],[x,ground+2.8,z],.025,iron);
+      }
+      b.prop.box(play.x,ground+.57,play.z,.88,.1,.46,red,play.ry);
+      Wd.addBox(play.x,play.z,3,2.2,play.ry,'prop');
+      for(const [u,d] of [[-27,22],[-30,35],[18,13],[32,12],[70,13],[91,13],[109,15],[134,13],[146,14],[50,74],[53,87],[48,101],[51,113],[115,79],[149,89],[118,91],[105,119]]){
+        const {x,z}=at(u,d);
+        if(!Wd.collideCircle(x,z,2)&&Wd.accessAt(x,z,2)===undefined&&!Wd.isWater(x,z,-.5))
+          P.trees.push({x,z,kind:u%2?'birch':'oak',s:.87});
+      }
+      for(const {x,z,ry,osm,no,w,depth,floors,style} of homes){
+        const y=Wd.terrainH(x,z),T=F(x,z,ry);
+        ctx.apartment(b,x,y,z,ry,w,depth,floors,style,null,mulberry32(osm),{roof:osm===48818892?'gable':'flat',compact:true});
+        const [px,pz]=T(w/2-1.22,-depth/2-.33);
+        const uv=textSign('solHouse'+no,128,80,'#174275','#FFFFFF',[[no,49,40]],'#FFFFFF');
+        signBoard(b,px,y+3.4,pz,-Math.sin(ry),-Math.cos(ry),1.8,1.13,uv,0);
+      }
+      // OSM 298220009 — пешеходное соединение со ступенями.
+      const a=at(15.1,58.3),p=at(3.5,58.1),ang=Math.atan2(p.x-a.x,p.z-a.z);
+      const T=F(a.x,a.z,ang),len=Math.hypot(p.x-a.x,p.z-a.z);
+      for(let i=0;i<9;i++){
+        const [x,z]=T(0,2.8+i*.34);
+        b.prop.box(x,Wd.terrainH(x,z)-.22,z,2.25,.45+Math.min(i,8-i)*.11,.35,col('#B8B6B0'),ang);
+      }
+      for(const side of [-1,1]){
+        const [x,z]=T(side*1.05,len*.56);
+        b.prop.box(x,Wd.terrainH(x,z),z,.12,1.55,.12,col('#454D53'),ang);
+        Wd.addCircle(x,z,.12,'pole');
+      }
+      for(const [u,d] of [[-13,25],[-14,69],[10,115],[52,16],[114,21],[70,76],[145,70]]){
+        const q=at(u,d);
+        if(!Wd.collideCircle(q.x,q.z,1.3)&&Wd.accessAt(q.x,q.z,1.3)===undefined)
+          ctx.streetLight(q.x,Wd.terrainH(q.x,q.z),q.z,-Math.sin(q.ry),-Math.cos(q.ry),chunkAt(q.x,q.z));
+      }
+    }
     function solPark(b,v){
       const ivory=col('#FFF2D8'),wall=col('#E8B86E'),slate=col('#354952'),dark=col('#48434A'),gold=col('#E4B956');
       // Дорожки сквера на западной стороне. Координаты в той же системе, что и памятники.
@@ -4513,6 +4573,7 @@ const Places = (() => {
       for (const lot of v.lots) { if (lot.shop) shopLot(b, lot); else izbaLot(b, lot, v); }
       if(v.zavidovo)zavidovo(b,v);
       if(v.industrial){
+        rabochaya(b,v);
         solPark(b,v);
         industrialYard(b,v);
         const rows=Wd.tracks.find(t=>t.osm===28876993).rows;
@@ -4540,7 +4601,7 @@ const Places = (() => {
         for(let step=0;step<=Math.ceil(v.L/2)+50 && t===null;step+=4){
           for(const offset of (step?[step,-step]:[0])){
             const at=preferred+offset;
-            if(v.mall && (sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
+            if(v.mall && (sg===-1&&v.westEntries.some(s=>Math.abs(at-s)<12)||sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
             if(v.cafeS && sg===-1 && at>v.westStart && at<v.cafeS+38)continue;
             if(at<e.trimA+12 || at>e.len-e.trimB-12 || !gap(sg,at,4))continue;
             const q=P.at(e,at,sg,hw+5.6);
@@ -4568,7 +4629,7 @@ const Places = (() => {
         const at = Math.abs(t-stop)<4 ? stop-4.5*sg : t;
         if (!gap(sg, at, 0.5)) continue;
         const q = P.at(e, at, sg, hw + 2.2);
-        if(v.mall && (sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
+        if(v.mall && (sg===-1&&v.westEntries.some(s=>Math.abs(at-s)<12)||sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
         if(v.cafeS && sg===-1 && at>v.westStart && at<v.cafeS+38)continue;
         ctx.streetLight(q.x, q.p.y - 0.12, q.z, -q.nx, -q.nz, chunkAt(q.x, q.z));
       }
@@ -6207,12 +6268,12 @@ const WorldGen = (() => {
         const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)];
         const dx=b.x-a.x,dz=b.z-a.z,k=q.w/Math.hypot(dx,dz);
         // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
-        const cap=(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
+        const cap=q.followSlope?(i===0&&osm===219758340?-k:i===rows.length-1&&osm!==298219992?k:0):(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
         const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
-        if(osm===28876993||osm===259715424){
+        if(q.followSlope||osm===28876993||osm===259715424){
           // На поперечном уклоне поднимаем каждую кромку над рельефом.
           const contour=(x,z)=>[x,Math.max(q.h,World.terrainH(x,z)+.11),z];
-          const band=[-k,-k/2,0,k/2,k].map(t=>contour(q.x-dz*t,q.z+dx*t));
+          const band=[-k,-k/2,0,k/2,k].map(t=>contour(q.x-dz*t+dx*cap,q.z+dx*t+dz*cap));
           q.contour=true;
           if(osm===28876993)q.edges=[band[0],band[4]];
           if(prev)for(let j=0;j<4;j++)
@@ -6267,7 +6328,49 @@ const WorldGen = (() => {
     for(let d=20;d<=44;d++)apron.push({...T(-10.4,d),h:y+.023,w:6.5});
     pavedStreet(apron,'Въезд на парковку',1250580090);
   }
+  // Солнечногорск. Координаты OSM относительно пересечения Красной
+  // и Рабочей (56.1892958, 36.9748064), в метрах к Клину и на запад.
+  function planRabochaya(v){
+    const {e}=v,scale=.65,s=v.s0+130;
+    const at=(u,d)=>{
+      const a=Places.at(e,s+u*scale,-1,e.hw+d*scale);
+      return {x:a.x,z:a.z,ry:a.ry,h:a.p.y};
+    };
+    v.lots=v.lots.filter(l=>l.sg>0||l.s<v.s0+105);
+    v.westEntries=[s,s+157.2*scale];
+    const road=(osm,name,points,width,layer)=>{
+      const rows=[];
+      for(let i=1;i<points.length;i++){
+        const [u,d]=points[i-1],[U,D]=points[i],steps=Math.ceil(Math.hypot(u-U,d-D)*scale/1.5);
+        for(let j=i===1?0:1;j<=steps;j++){
+          const depth=lerp(d,D,j/steps),q=at(lerp(u,U,j/steps),depth);
+          const h=lerp(q.h,World.terrainH(q.x,q.z)+.11+layer*.02,smooth(0,13,depth));
+          rows.push({x:q.x,z:q.z,h,w:width+2.4*(1-smooth(0,12,depth)),followSlope:true});
+        }
+      }
+      if(points[0][1]===0)dirtJunction(e,s+points[0][0]*scale,-1,width+2.4);
+      pavedStreet(rows,name,osm);
+    };
+    // Рабочая (53763451, 298219989), затем дворовые проезды.
+    road(53763451,'Рабочая улица',[[0,0],[-.9,33.6],[-1.6,58],[-2.8,102.9],[-3.8,136.7]],4.65,0);
+    road(219758340,'Дворы Рабочей',[[-3.8,136.7],[10.6,137],[37.4,137.3],[51.8,137.5],[86,138.5],[92,138.7]],3,1);
+    road(298220031,'Проезд у дома № 6',[[92,138.7],[95,60],[151.2,63],[167.7,64]],2.65,2);
+    road(219758338,'Въезд с Красной',[[157.2,0],[162.3,34.5],[165.8,52.6],[167.7,64]],3.1,0);
+    road(298219992,'Проезд у Красной, 103 и 105',[[162.3,34.5],[92.6,32.6],[91.5,31.8],[88.8,28.5],[87.7,27.7],[85.7,27.7],[34.7,24.1],[21.9,24],[19.1,24.7],[17.7,26.2],[17.1,28.6],[15.1,58.3]],2.75,1);
+    road(298220019,'Между домами',[[95,60],[84.3,59],[85.7,27.7]],2.55,3);
+    v.block={at,homes:[
+      [88123715,'91/1',-50,57,19.2,12.8,14,'brick',-.75],
+      [298219983,'103',52,45,22.4,9.6,9,'brick',.05],
+      [48818892,'105',122,46,38.4,9.6,5,'yellow',.04],
+      [88123542,'4',27,95,38.4,9.6,5,'panel',1.62],
+      [88123738,'6',76,97,38.4,9.6,5,'white',1.62]
+    ].map(([osm,no,u,d,w,depth,floors,style,yaw])=>{
+      const p=at(u,d);
+      return {...p,osm,no,w,depth,floors,style,ry:p.ry+yaw};
+    })};
+  }
   function buildSolnechnogorsk(v){
+    planRabochaya(v);
     planSolMall(v);
     // Локальные метры вдоль Красной и поперёк от 56.186, 36.98032.
     // Масштаб 0,55. Восток положительный, запад отрицательный.
@@ -8143,7 +8246,7 @@ const WorldGen = (() => {
       for (const s2 of [-1, 1]) { const tb = T(lx + s2 * 3.0, es * (d / 2 + 1.4)); b.planks.box(tb[0], y + 0.42, tb[1], 1.7, 0.07, 0.45, col('#8C6A45'), ry, {}); b.prop.box(tb[0], y, tb[1], 1.5, 0.42, 0.3, col('#4E5459'), ry); }
     }
     // палисадник с низкой оградой между подъездами
-    if (!shops && !towerish && R() < 0.75) {
+    if (!opts.compact && !shops && !towerish && R() < 0.75) {
       const fz = es * (d / 2 + 3.4), [fx, fzz] = T(0, fz);
       b.prop.box(fx, y - 0.05, fzz, w - 2, 0.6, 0.06, col(pick(['#3E6B4E', '#2F5D9E', '#6B4E35', '#4E5459'], R)), ry);
       for (let k = 0; k < Math.floor(w / 7); k++) { const lx = -w / 2 + 3.5 + k * 7; if (secs.some(s => Math.abs(s.lx - lx) < 2.2)) continue; const [px, pz] = T(lx, es * (d / 2 + 2.2)); Places.trees.push({ kind: R() < 0.7 ? 'bush' : 'birch', x: px, z: pz, s: 0.5 + R() * 0.4 }); }

@@ -33,6 +33,28 @@
    return !prev||Math.abs(q.h-prev.h)<.18*Math.hypot(q.x-prev.x,q.z-prev.z);
  }));
  const sol=Places.villages.find(v=>v.mall),mall=sol.mall;
+ {
+   const ids=[53763451,219758340,298220031,219758338,298219992,298220019];
+   const roads=ids.map(id=>World.tracks.find(t=>t.osm===id).rows);
+   for(const [j,rows] of roads.entries())rows.forEach((q,i)=>{
+     const p=rows[i-1];
+     if(World.isWater(q.x,q.z,-.4)||World.collideCircle(q.x,q.z,2)||
+        World.groundAt(q.x,q.z).surf!=='road'||
+        (p&&Math.abs(p.h-q.h)>.15*Math.hypot(p.x-q.x,p.z-q.z)))
+       throw Error('Рабочая, проезд '+ids[j]+', точка '+i);
+   });
+   const [main,back,side,entry,front,cut]=roads;
+   for(const [p,rows] of [[main.at(-1),back],[back.at(-1),side],[entry.at(-1),side],
+     [front[0],entry],[cut[0],side],[cut.at(-1),front]]){
+     if(!rows.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.01&&Math.abs(q.h-p.h)<.08))
+       throw Error('Разрыв проезда у Рабочей');
+   }
+   for(const [no,floors] of [['91/1',14],['103',9],['105',5],['4',5],['6',5]]){
+     const home=sol.block.homes.find(h=>h.no===no);
+     if(home.floors!==floors||World.collideCircle(home.x,home.z,.5)?.o.tag!=='bld')
+       throw Error('Дом '+no+' у Рабочей');
+   }
+ }
  for(const [osm,side] of [[88123780,1],[4450630027,1],[3232203739,-1],[1814244927,-1]]){
    const q=sol.landmarks.find(p=>p.osm===osm);
    const base=World.edgeFrame(sol.e,q.s);
