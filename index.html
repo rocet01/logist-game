@@ -3537,6 +3537,10 @@ const Places = (() => {
       if(name==='Солнечногорск'&&e.label==='М-10'){
         const q=at(e,s0+130+230*.65,-1,hw+70*.65);
         addCircle(q.x,q.z,56,q.p.y-.12,'v',44,.87);
+        for(const u of [0,80,160,240,300])for(const d of [172,270,370]){
+          const p=P.solPoint(v,u,d);
+          addCircle(p.x,p.z,43,p.p.y-.12,'v',37,.92);
+        }
       }
       P.sites.push(v); P.villages.push(v);
       return v;
@@ -3656,6 +3660,20 @@ const Places = (() => {
     return Math.abs(dx*r.cs-dz*r.sn)<=r.halfW && Math.abs(dx*r.sn+dz*r.cs)<=r.halfD;
   });
   // ---------------- постройка ----------------
+  // Западные кварталы Солнечногорска. Уводим дальний угол от русла
+  // игровой реки, сохраняя общие точки всех примыкающих проездов.
+  P.solPoint=(v,u,d)=>{
+    const extra=Math.max(0,d-140);
+    const shift=.33*extra*(1-smooth(0,300,u));
+    const s=v.s0+130+(u+shift)*.65,offset=v.e.hw+Math.min(d,140)*.65+extra*.43;
+    const q=P.at(v.e,s,-1,offset);
+    if(d<=100)return q;
+    // Нормаль отдельного сегмента М-10 меняется скачками. На удалении
+    // в 200 м это складывает поперечные сечения дороги друг на друга.
+    const a=World.pointOnEdge(v.e,s-14),b=World.pointOnEdge(v.e,s+14);
+    const angle=lerp(q.ry,Math.atan2(b.z-a.z,a.x-b.x),smooth(100,135,d));
+    return {...q,ry:angle,x:q.p.x+offset*Math.sin(angle),z:q.p.z+offset*Math.cos(angle)};
+  };
   P.build = function (ctx) {
     const { M, chunkAt } = ctx, Wd = World, R = mulberry32(5150), WHITE = col('#ffffff');
     if (!Tex.signs2) Tex.signs2 = new SignAtlas(2048, 2944);   // заполнен почти до края 2048 — с запасом
@@ -3716,13 +3734,13 @@ const Places = (() => {
     const WALLS = ['#ffffff', '#ffffff', '#ffffff', '#B7CDBD', '#AFC2D6', '#E2CF98', '#C8A98E', '#A9BE9F'];
     const ROOFC = ['#7E3B2E', '#5E6E5A', '#8C9194', '#4C5F78', '#6B3B32', '#7A7F82', '#35584A', '#8E5A3A'];
     const TRIM = ['#F2F0EA', '#F2F0EA', '#3E78B2', '#4E8F5A', '#E6E1D3', '#C9A227', '#2F6E8E'];
-    function izba(b, T, lx, lz, y, ry, w, d, v = 1) {
-      const [x, z] = T(lx, lz), wi = Math.floor(R() * WALLS.length), wall = col(WALLS[wi]), trim = col(pick(TRIM, R)), roofc = col(pick(ROOFC, R));
-      const shut = R() < 0.5 ? trim : col(pick(['#3E78B2', '#4E8F5A', '#7A3B2E', '#E6E1D3'], R));
+    function izba(b, T, lx, lz, y, ry, w, d, v = 1, random = R) {
+      const [x, z] = T(lx, lz), wi = Math.floor(random() * WALLS.length), wall = col(WALLS[wi]), trim = col(pick(TRIM, random)), roofc = col(pick(ROOFC, random));
+      const shut = random() < 0.5 ? trim : col(pick(['#3E78B2', '#4E8F5A', '#7A3B2E', '#E6E1D3'], random));
       const H = 2.8, y0 = y + 0.35;
       b.prop.box(x, y - 0.7, z, w + 0.24, 1.05, d + 0.24, col('#7A736B'), ry, { ao: 0.8 });
       (wi < 3 ? b.logs : b.siding).box(x, y0, z, w, H, d, wall, ry, { noTop: true, colW: 4, floorH: 3.6, flat: true });
-      const gab = wi < 3 ? col('#8A6A4A') : mulc(wall, 0.82), mans = v >= 0.42 && v < 0.62, rh = mans ? 3.7 + R() * 0.4 : 2.3 + R() * 0.6;
+      const gab = wi < 3 ? col('#8A6A4A') : mulc(wall, 0.82), mans = v >= 0.42 && v < 0.62, rh = mans ? 3.7 + random() * 0.4 : 2.3 + random() * 0.6;
       b.roofT.gable(x, y0 + H, z, d + 0.9, w + 0.9, rh, roofc, ry + Math.PI / 2, gab);
       // три окна с резными наличниками и ставнями — к улице
       const fz = lz - d / 2;
@@ -4197,17 +4215,50 @@ const Places = (() => {
     }
     function naberezhnaya(b,v){
       const {at}=v.block;
-      // Временное ограждение на границе построенного участка за поворотом к ТЦ.
-      const end=at(235.2,131.1),prev=at(233.1,119.9);
-      const angle=Math.atan2(end.x-prev.x,end.z-prev.z),edge=F(end.x,end.z,angle);
-      for(let i=-4;i<=4;i++){
-        const [x,z]=edge(i,3.6),y=Wd.terrainH(x,z)+.1;
-        b.prop.box(x,y,z,.99,.77,.54,col(i%2?'#EDEBE6':'#D44631'),angle);
-        Wd.addBox(x,z,1,.54,angle,'barrier');
+      // Набережная, 13 и 15. Локальный генератор не меняет другие посёлки.
+      for(const [id,u,d,w] of [[169466542,215,141,10.2],[169466540,222,172,9.4]]){
+        const p=at(u,d),ry=p.ry+1.34;
+        izba(b,F(p.x,p.z,ry),0,0,Wd.terrainH(p.x,p.z),ry,w,5.6,1,mulberry32(id));
       }
-      const [sx,sz]=edge(0,3.6),floor=Wd.terrainH(sx,sz);
-      signBoard(b,sx,floor+1.45,sz,-Math.sin(angle),-Math.cos(angle),4,.8,
-        textSign('solClosed',320,64,'#FFC231','#262830',[['ПРОЕЗД ЗАКРЫТ',34,32]],'#262830'),2,floor);
+      // Магазин № 21 (178206500) и карман на пять машин (298219974).
+      const shop=at(249,274),yaw=shop.ry+1.31,S=F(shop.x,shop.z,yaw);
+      const base=Wd.terrainH(shop.x,shop.z);
+      const part=(u,h,d,w,H,D,c)=>{
+        const [x,z]=S(u,d);b.prop.box(x,base+h,z,w,H,D,col(c),yaw);
+      };
+      track(b.conc,S,0,-5,3.5,10);
+      part(0,-.35,0,8.8,4.6,6,'#E7D7BD');
+      part(0,4.2,0,9.15,.22,6.25,'#5B5E62');
+      part(0,.25,-3.06,8.35,2.52,.14,'#2F4C57');
+      for(let i=-2;i<=2;i++)part(i*1.64,.24,-3.16,.1,2.6,.12,'#EEEDE8');
+      part(0,2.8,-3.48,8.95,.15,1.12,'#A22829');
+      const [bx,bz]=S(0,-3.15);
+      signBoard(b,bx,base+3,bz,-Math.sin(yaw),-Math.cos(yaw),8,1.1,
+        textSign('sol21',384,56,'#AA252A','#FFFFFF',[['КРАСНОЕ & БЕЛОЕ',37,28]]),0);
+      Wd.addBox(shop.x,shop.z,8.8,6,yaw,'bld');
+      const pad21=at(253,287),T=F(pad21.x,pad21.z,shop.ry-.18);
+      track(b.conc,T,0,-3.1,5.6,13);
+      for(const off of [-5,5]){
+        const [x,z]=T(off,-.66);
+        Wd.parked.push({x,z,h:shop.ry-.18,y:Wd.terrainH(x,z)+.11,type:off<0?'lada':'hatch'});
+        Wd.addBox(x,z,1.85,4.35,shop.ry-.18,'car');
+      }
+      for(const [u,d] of [[267,184],[285,250],[302,325],[274,364],[179,359],[85,362],[15,224],[13,304]]){
+        const q=at(u,d);
+        if(!Wd.collideCircle(q.x,q.z,2)&&Wd.accessAt(q.x,q.z,1.5)===undefined)
+          ctx.streetLight(q.x,Wd.terrainH(q.x,q.z),q.z,-Math.sin(q.ry),-Math.cos(q.ry),chunkAt(q.x,q.z));
+      }
+      for(const [u,d] of [[190,140],[195,177],[210,201],[231,217],[239,244],[267,328],[253,341],[218,353],[169,313],[62,311],[15,356],[93,207],[122,223],[137,276],[98,270],[115,180],[310,220]]){
+        const {x,z}=at(u,d);
+        if(!Wd.collideCircle(x,z,2.5)&&Wd.accessAt(x,z,3)===undefined)
+          P.trees.push({x,z,kind:u%2?'birch':'oak',s:.98});
+      }
+      // Тротуар 219758342 вдоль 1-й Володарской к переходу.
+      const walk=[[5.1,365],[100.2,365.6],[191,366.2],[263.3,366.6],[281,365],[284.7,369],[284.7,372]];
+      for(let i=1;i<walk.length;i++){
+        const a=at(...walk[i-1]),c=at(...walk[i]),dx=c.x-a.x,dz=c.z-a.z;
+        track(b.conc,F(a.x,a.z,Math.atan2(dx,dz)),0,-.22,Math.hypot(dx,dz)+.22,1.75);
+      }
       // Карман вдоль торгового ряда, с заездом с дублёра.
       const pad=at(195,25),parking=F(pad.x,pad.z,pad.ry);
       track(b.conc,parking,0,-4.3,4.1,14);
@@ -4715,7 +4766,7 @@ const Places = (() => {
         if(v.cafeS && sg===-1 && at>v.westStart && at<v.cafeS+38)continue;
         ctx.streetLight(q.x, q.p.y - 0.12, q.z, -q.nx, -q.nz, chunkAt(q.x, q.z));
       }
-      flush(b, v.x, v.z, v.r + 60);
+      flush(b, v.x, v.z, v.block?Math.max(325,v.r+60):v.r+60);
     }
 
     // ===== ФЕРМА =====
@@ -6423,7 +6474,7 @@ const WorldGen = (() => {
   function planRabochaya(v){
     const {e}=v,scale=.65,s=v.s0+130;
     const at=(u,d)=>{
-      const a=Places.at(e,s+u*scale,-1,e.hw+d*scale);
+      const a=Places.solPoint(v,u,d);
       return {x:a.x,z:a.z,ry:a.ry,h:a.p.y};
     };
     v.lots=v.lots.filter(l=>l.sg>0||l.s<v.s0+105);
@@ -6440,18 +6491,27 @@ const WorldGen = (() => {
           rows.push(row);
         }
       }
+      // Расширение под задние колёса прицепа у обоих поворотов Володарской.
+      if([53024217,317544485,697850777].includes(osm)){
+        for(const q of rows){
+          const dist=p=>Math.hypot(q.x-p.x,q.z-p.z);
+          const near=Math.min(dist(rows.at(-1)),osm===317544485?dist(rows[0]):Infinity);
+          q.w+=2.1*(1-smooth(0,17,near));
+        }
+      }
       if(points[0][1]===0&&osm!==298220024)dirtJunction(e,s+points[0][0]*scale,-1,width+2.4);
       pavedStreet(rows,name,osm);
-      if(osm===53024217){
+      if(osm===53024217||osm===317544485||osm===697850777){
         // После слияния одна полоса от Красной, две к перекрёстку.
         for(let i=1;i<rows.length;i++){
           const a=rows[i-1],b=rows[i],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
-          if(i<20||i>rows.length-4)continue;
+          if(i<(osm===53024217?20:10)||i>rows.length-8)continue;
           const point=(q,t)=>{
             const x=q.x-dz*t/len,z=q.z+dx*t/len;
             return [x,Math.max(q.h,World.terrainH(x,z)+.11)+.035,z];
           };
-          for(const t of [1.65,-1.65]){
+          // Рабочая сужается до двух полос перед Володарской.
+          for(const t of osm===697850777?[0]:[1.65,-1.65]){
             if(t<0&&i%5>=2)continue;
             surfaceQuad(chunkAt(a.x,a.z).mark,point(a,t-.07),point(a,t+.07),point(b,t+.07),point(b,t-.07),RC.white,1);
           }
@@ -6467,7 +6527,12 @@ const WorldGen = (() => {
     road(298220019,'Между домами',[[95,60],[84.3,59],[85.7,27.7]],2.55,3);
     // Набережная, 46К-0011. Съезды сходятся у начала трёхполосного участка.
     const fork=[231.8,34.9],gate=[230.8,104.8];
-    road(53024217,'Набережная улица',[[237.7,0],[237,6],fork,[230.8,41.9],[230.2,48.9],[228.9,62.6],[228.5,73.5],[228.3,78.7],[229,87.4],[229.4,94.5],[230.3,101.3],gate,[231.9,113.8],[233.1,119.9],[235.2,131.1]],4.95,1);
+    road(53024217,'Набережная улица',[[237.7,0],[237,6],fork,[230.8,41.9],[230.2,48.9],[228.9,62.6],[228.5,73.5],[228.3,78.7],[229,87.4],[229.4,94.5],[230.3,101.3],gate,[231.9,113.8],[233.1,119.9],[235.2,131.1],
+      [244.6,168.1],[253.9,203.4],[258.5,221],[262.1,233.5],[267.1,253.8],[277.8,292.6],
+      [282.3,308.9],[289.3,337.7],[294.2,356.8],[297.6,370.1],[300.7,382.5]],4.95,1);
+    road(298220026,'Набережная, 21',[[277.8,292.6],[267.4,295.2],[265.5,295.7],[258.5,297.3],[246.5,300.1]],2.85,2);
+    road(317544485,'1-я Володарская улица',[[300.7,382.5],[293.7,382.3],[284.7,382.3],[157.4,381.7],[114.8,381.5],[103.8,381.5],[34.1,381.2],[4.9,381],[-13.5,381]],4.95,2);
+    road(697850777,'Рабочая улица',[[-3.8,136.7],[-4.4,170.2],[-4.8,184.5],[-4.8,197.9],[-6.1,278],[-6.5,292.8],[-6.7,297.8],[-7.1,304.7],[-9.1,336],[-10.5,358.3],[-13.5,381]],4.45,1);
     road(238765451,'Выезд на Красную',[[207.2,0],[217.4,6.7],[221.2,9.7],[223.5,12.2],[225.6,15],[226.9,17.6],fork],2.6,0);
     road(238765452,'Съезд на Набережную',[[260,0],[255.4,4.2],[250.9,7.1],[247.5,10.1],[244.2,13.6],[241.4,17.6],[239,21.5],[236.1,27.1],fork],2.6,2);
     road(1434317034,'Подъезд к ТЦ «Новая Волна»',[gate,[224.1,105.2],[199.2,106.9]],3,2);
@@ -6477,7 +6542,13 @@ const WorldGen = (() => {
       [298219983,'103',52,45,22.4,9.6,9,'brick',.05],
       [48818892,'105',122,46,38.4,9.6,5,'yellow',.04],
       [88123542,'4',27,95,38.4,9.6,5,'panel',1.62],
-      [88123738,'6',76,97,38.4,9.6,5,'white',1.62]
+      [88123738,'6',76,97,38.4,9.6,5,'white',1.62],
+      [88123567,'10',37,168,19.2,9.6,9,'brick',1.15],
+      [697850806,'8',24,245,35.2,9.6,5,'panel',1.14],
+      [88123883,'5',54,335,32,9.6,5,'yellow',.07],
+      [88123938,'7',137,336,28.8,9.6,5,'panel',.08],
+      [298387910,'8',208,266,16,9.6,9,'white',-.65],
+      [88123817,'9',202,323,16,12.8,9,'brick',-.6]
     ].map(([osm,no,u,d,w,depth,floors,style,yaw])=>{
       const p=at(u,d);
       return {...p,osm,no,w,depth,floors,style,ry:p.ry+yaw};
@@ -7475,6 +7546,33 @@ const WorldGen = (() => {
         if (A.e.kind !== 'street') { const s2 = A.fromA ? A.T + 70 : A.e.len - A.T - 70; if (s2 > 10 && s2 < A.e.len - 10) { const f2 = W.edgeFrame(A.e, s2); roadSign(f2.x + rx * (A.e.hw + 2.2), f2.y, f2.z + rz * (A.e.hw + 2.2), -dx, -dz, ST.lights); } }
       }
       SIG.nodes.push(nd);
+    }
+    // OSM 249664845. Два подхода в доступной части квартала.
+    const sol=Places.villages.find(v=>v.block);
+    if(sol){
+      const nd={signal:{off:5}};
+      for(const [id,axis] of [[53024217,0],[317544485,1]]){
+        const rows=W.tracks.find(t=>t.osm===id).rows;
+        const end=axis?rows[0]:rows.at(-1),p=axis?rows[10]:rows.at(-10);
+        const angle=Math.atan2(end.x-p.x,end.z-p.z),dx=Math.sin(angle),dz=Math.cos(angle);
+        const x=p.x-dz*7.5,z=p.z+dx*7.5,y=W.terrainH(x,z),ch=chunkAt(x,z);
+        ch.prop.box(x,y,z,.14,3.9,.14,col('#636768'));
+        ch.prop.box(x,y+2.65,z,.44,1.18,.32,col('#252931'),angle);
+        for(let k=0;k<3;k++)SIG.lamps.push({x:x-dx*.18,y:y+3.56-k*.32,z:z-dz*.18,h:angle+Math.PI,k,nd,axis});
+        W.addCircle(x,z,.22,'pole');
+        // Переход 7115536594 на Володарской.
+        if(axis){
+          const c=sol.block.at(284.7,382.3);
+          const pt=(u,d)=>{
+            const X=c.x-dz*u+dx*d,Z=c.z+dx*u+dz*d;
+            return [X,W.terrainH(X,Z)+.21,Z];
+          };
+          for(let j=-5;j<=5;j++){
+            const u=j*.86;
+            surfaceQuad(ch.mark,pt(u-.24,-1.65),pt(u+.24,-1.65),pt(u+.24,1.65),pt(u-.24,1.65),RC.white,1);
+          }
+        }
+      }
     }
     if (!SIG.lamps.length) return;
     const geo = new THREE.CircleGeometry(0.12, 12), cols = ['#FF2A1E', '#FFB21E', '#22E06A'];

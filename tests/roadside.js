@@ -46,20 +46,49 @@
    const [main,back,side,entry,front,cut]=roads;
    const [avenue,exit,ramp,shops,parking]=[53024217,238765451,238765452,1434317034,298220024]
      .map(id=>World.tracks.find(t=>t.osm===id).rows);
-   for(const rows of [avenue,exit,ramp,shops,parking]){
+   const [vol,rab,store]=[317544485,697850777,298220026].map(id=>World.tracks.find(t=>t.osm===id).rows);
+   for(const rows of [avenue,exit,ramp,shops,parking,vol,rab,store]){
      rows.forEach((q,i)=>{
        const p=rows[i-1];
-       if(World.collideCircle(q.x,q.z,2.4)||World.groundAt(q.x,q.z).surf!=='road'||
+       if(World.collideCircle(q.x,q.z,2.5)||World.groundAt(q.x,q.z).surf!=='road'||
           World.isWater(q.x,q.z,-.4)||(p&&Math.abs(q.h-p.h)>.1*Math.hypot(p.x-q.x,p.z-q.z)))
          throw Error('Набережная, препятствие или перепад на точке '+i+' '+q.x);
      });
    }
    for(const [p,rows] of [[exit.at(-1),avenue],[ramp.at(-1),avenue],[shops[0],avenue],
-                          [parking[0],exit],[parking.at(-1),entry]]){
+                          [parking[0],exit],[parking.at(-1),entry],[store[0],avenue],
+                          [avenue.at(-1),vol],[vol.at(-1),rab],[main.at(-1),rab]]){
      if(!rows.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.01&&Math.abs(q.h-p.h)<.08))
        throw Error('Разрыв проезда у Набережной');
    }
-   for(const [u,d] of [[205,39],[201,75]]){
+   // На изгибах обе кромки должны двигаться вперёд, иначе полоса
+   // складывается и через асфальт виден грунт.
+   for(const rows of [avenue,vol,rab]){
+     for(const side of [-1,1]){
+       let last;
+       rows.forEach((p,i)=>{
+         const a=rows[i-1]||p,b=rows[i+1]||p;
+         const dx=b.x-a.x,dz=b.z-a.z,k=side*p.w/Math.hypot(dx,dz);
+         const edge={x:p.x-dz*k,z:p.z+dx*k};
+         if(i>0&&((edge.x-last.x)*(p.x-a.x)+(edge.z-last.z)*(p.z-a.z)<=0))
+           throw Error('Перехлёст кромки '+i+' '+p.x);
+         last=edge;
+       });
+     }
+   }
+   // Дуги с отступом в 13 м от угла в обоих направлениях.
+   for(const [from,to] of [[avenue,vol],[vol,[...rab].reverse()]]){
+     const p=from.at(-1),far=q=>Math.hypot(p.x-q.x,p.z-q.z)>=13;
+     const a=from.findLast(far),b=to.find(far);
+     for(let i=0;i<=24;i++){
+       const t=i/24,s=1-t;
+       const coord=k=>s*s*a[k]+2*s*t*p[k]+t*t*b[k];
+       const x=coord('x'),z=coord('z');
+       if(World.collideCircle(x,z,2.5)||World.groundAt(x,z).surf!=='road'||World.isWater(x,z,-.4))
+         throw Error('Поворот на Володарской '+i+' '+x);
+     }
+   }
+   for(const [u,d] of [[205,39],[201,75],[249,274],[215,141],[222,172]]){
      const p=sol.block.at(u,d);
      if(World.collideCircle(p.x,p.z,.5)?.o.tag!=='bld')throw Error('Торговый квартал на Набережной');
    }
