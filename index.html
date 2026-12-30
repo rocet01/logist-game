@@ -3163,6 +3163,12 @@ const World = (() => {
   // Один профиль для колёс, кромки асфальта и размещения объектов.
   W.entryLength = e => Math.min(19,e.len-e.trimA);
   W.roadWidth = (e,s,side) => {
+    if(e.turnAprons&&side<0){
+      for(const {s:origin,dir,len,extra} of e.turnAprons){
+        const d=(s-origin)*dir;
+        if(d>=-3&&d<=len)return e.hw+extra*smooth(-3,0,d)*(1-Math.max(0,d)/len)**2;
+      }
+    }
     if(!e.depotEntry) return e.hw;
     const t=clamp(1-(e.len-s)/Math.max(.01,W.entryLength(e)),0,1);
     return e.hw+(side>0 ? 7.6*Math.pow(t,1.65) : 2*t*t*t);
@@ -6253,6 +6259,9 @@ const WorldGen = (() => {
     st.push(s1);
     if(e.depotEntry || e.entries || e.crossings){
       if(e.crossings) for(const s of e.crossings) st.push(s);
+      for(const a of e.turnAprons||[]){
+        for(let i=-3;i<=a.len;i++)st.push(a.s+a.dir*i);
+      }
       if(e.depotEntry){
         const length=World.entryLength(e);
         for(let i=1;i<=20;i++) st.push(e.len-length*i/20);
@@ -6405,16 +6414,19 @@ const WorldGen = (() => {
         const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
         if(q.followSlope||osm===28876993||osm===259715424){
           // На поперечном уклоне поднимаем каждую кромку над рельефом.
-          const contour=(x,z)=>{
-            // У косых съездов срезаем выступ полотна по кромке М-10.
+          // У трассы весь торец лежит на кромке, дальше плавно
+          // разворачиваем поперечные сечения по направлению съезда.
+          const band=[-k,-k/2,0,k/2,k].map(t=>{
+            let x=q.x-dz*t+dx*cap,z=q.z+dx*t+dz*cap;
             if(q.rim){
               const {nx,nz,dist}=q.rim;
-              const over=Math.min(0,dist+(x-q.x)*nx+(z-q.z)*nz);
-              x-=over*nx;z-=over*nz;
+              const along=t*Math.hypot(dx,dz)*Math.sign(nx*dx+nz*dz);
+              const mix=clamp(dist/8,0,1);
+              x=lerp(q.x-nz*along-.2*nx,x,mix);
+              z=lerp(q.z+nx*along-.2*nz,z,mix);
             }
             return [x,Math.max(q.h,World.terrainH(x,z)+.11),z];
-          };
-          const band=[-k,-k/2,0,k/2,k].map(t=>contour(q.x-dz*t+dx*cap,q.z+dx*t+dz*cap));
+          });
           q.contour=true;
           if(osm===28876993)q.edges=[band[0],band[4]];
           if(prev)for(let j=0;j<4;j++)
@@ -6479,6 +6491,12 @@ const WorldGen = (() => {
     };
     v.lots=v.lots.filter(l=>l.sg>0||l.s<v.s0+105);
     v.westEntries=[0,157.2,207.2,237.7,260].map(u=>s+u*scale);
+    // На правом повороте задние оси полуприцепа срезают угол.
+    // Начало каждого расширения скрыто под полотном примыкающей улицы.
+    e.sharedMouth=[s+237.7*scale,s+260*scale];
+    e.turnAprons=[{s:s-4,dir:-1,len:23,extra:4.5},
+                  {s:s+260*scale+1,dir:1,len:11,extra:3.1},
+                  {s:s+246*scale,dir:1,len:10,extra:4.6}];
     const road=(osm,name,points,width,layer)=>{
       const rows=[];
       for(let i=1;i<points.length;i++){
@@ -6487,7 +6505,8 @@ const WorldGen = (() => {
           const depth=lerp(d,D,j/steps),q=at(lerp(u,U,j/steps),depth);
           const h=lerp(q.h,World.terrainH(q.x,q.z)+.11+layer*.02,smooth(0,13,depth));
           const row={x:q.x,z:q.z,h,w:width+2.4*(1-smooth(0,12,depth)),followSlope:true};
-          if(depth<9)row.rim={nx:Math.sin(q.ry),nz:Math.cos(q.ry),dist:depth*scale};
+          if(osm===238765452)row.w+=1.25*smooth(0,10,depth)*(1-smooth(20,34,depth));
+          if(depth*scale<8)row.rim={nx:Math.sin(q.ry),nz:Math.cos(q.ry),dist:depth*scale};
           rows.push(row);
         }
       }
@@ -7192,9 +7211,16 @@ const WorldGen = (() => {
           buildBridgeSeg(ch,e,a,b,i,city,first,last);
           continue;
         }
-        const ea = (p, sg) => ({ x: p.x + p.rx * hw * sg, y: p.y, z: p.z + p.rz * hw * sg });
+        const ea = (p,sg,d=hw)=>({x:p.x+p.rx*d*sg,y:p.y,z:p.z+p.rz*d*sg});
+        const wa=W.roadWidth(e,a.s,-1),wb=W.roadWidth(e,b.s,-1);
+        if(wa>hw||wb>hw){
+          const point=(p,w)=>{const q=ea(p,-1,w);return [q.x,q.y+.008,q.z];};
+          surfaceQuad(ch.asph,point(a,hw-.06),point(a,wa),point(b,wb),point(b,hw-.06),RC.W,6);
+        }
         if (entry?.side !== 1) verge(ch, ea(a, 1), ea(b, 1), { x: a.rx, z: a.rz }, { x: b.rx, z: b.rz }, city, a.s, b.s,e,1);
-        if (entry?.side !== -1) verge(ch, ea(b, -1), ea(a, -1), { x: -b.rx, z: -b.rz }, { x: -a.rx, z: -a.rz }, city, b.s, a.s,e,-1);
+        // Между соседними съездами нет отдельной гравийной обочины.
+        const shared=e.sharedMouth&&mid>e.sharedMouth[0]&&mid<e.sharedMouth[1];
+        if (entry?.side !== -1&&!shared) verge(ch, ea(b,-1,wb), ea(a,-1,wa), { x: -b.rx, z: -b.rz }, { x: -a.rx, z: -a.rz }, city, b.s, a.s,e,-1);
       }
     }
   }

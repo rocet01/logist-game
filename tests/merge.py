@@ -84,4 +84,7 @@ with sync_playwright() as pw:
     assert stops["road"] == 0 and stops["spot"] == stops["total"] > 0
     assert stops["onPad"] == stops["gas"] > 0
     assert not stops["blocked"] and not stops["gasBlocked"]
+    trip = page.evaluate(Path(__file__).with_name("sol_trip.js").read_text())
+    print(trip)
+    assert trip["finished"] and not trip["collisions"] and not trip["offPavement"], trip
     browser.close()
