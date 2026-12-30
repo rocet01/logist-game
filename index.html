@@ -1468,6 +1468,7 @@ const PAINTS = ['#C4561F', '#D88A2B', '#D4AE3A', '#3E7A47', '#2E7C78', '#2F5D9E'
 // ---------------- грузы ----------------
 // trailer: tent | reefer | tank | flat ; load — что лежит на платформе
 const CARGO = {
+  feed: { name: 'Комбикорм', icon: '🌾', trailer: 'tent', mass: [8, 12], mult: 1, frag: 0.8, level: 1, farmOnly: true },
   products: { name: 'Продукты', icon: '🥫', trailer: 'tent', mass: [8, 16], mult: 1.0, frag: 1.0, level: 1 },
   furniture: { name: 'Мебель', icon: '🛋️', trailer: 'tent', mass: [6, 12], mult: 1.08, frag: 1.25, level: 1 },
   building: { name: 'Стройматериалы', icon: '🧱', trailer: 'flat', load: 'pallets', mass: [14, 22], mult: 1.12, frag: 0.6, level: 2 },
@@ -3275,6 +3276,9 @@ const World = (() => {
       legs.unshift({ e, from: forward ? 0 : e.len, to: forward ? e.len : 0 });
       cur = p.node;
     }
+    return routeLegs(legs,dist.get(targetNodeId));
+  };
+  function routeLegs(legs,total) {
     // полилиния маршрута
     const pts = [];
     for (const L of legs) {
@@ -3283,7 +3287,27 @@ const World = (() => {
       const p = W.pointOnEdge(e, s1); pts.push({ x: p.x, z: p.z });
     }
     let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-    return { pts, len, legs, total: dist.get(targetNodeId) };
+    return { pts, len, legs, total };
+  }
+  // Съезд между узлами. Сравниваем оба подхода и прямой путь по той же трассе.
+  W.farmRoute = function(x,z,f) {
+    const {e,s}=f, r=W.roadAt(x,z,400);
+    let best=r?.e===e ? {legs:[],from:r.s,cost:Math.abs(r.s-s)} : null;
+    for(const [node,from] of [[e.a,0],[e.b,e.len]]){
+      if(W.nodeById[node].kind==='exit')continue;
+      const path=W.route(x,z,node);
+      if(!path)continue;
+      const cost=path.total+Math.abs(from-s);
+      if(!best||cost<best.cost)best={legs:path.legs,from,cost};
+    }
+    if(!best)return null;
+    const path=routeLegs([...best.legs,{e,from:best.from,to:s}],best.cost);
+    for(const {x,z} of [...f.drive.rows,f.drop]){
+      const prev=path.pts[path.pts.length-1];
+      const d=Math.hypot(x-prev.x,z-prev.z);
+      path.len+=d; path.total+=d; path.pts.push({x,z});
+    }
+    return path;
   };
   // длина пути между городами по дорогам (для заказов)
   const _cityDist = new Map();
@@ -7135,6 +7159,9 @@ const WorldGen = (() => {
     if(paved)pavedStreet(rows,f.name,source.way,source.surface==='concrete'?'conc':'asph');
     else dirtRibbon(rows,f.name,source?.way);
     f.drive={rows,source,paved};
+    f.farmId=[e.a,e.b,Math.round(s),sg].join('/');
+    const center=Places.at(e,s,sg,e.hw+48);
+    f.drop={x:center.x,z:center.z};
   }
   function buildTracks(){
     const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
@@ -8711,7 +8738,8 @@ const WorldGen = (() => {
     G.selectBreakdowns=(state,player,newTrip=false)=>{
       const saved=Array.isArray(state.roadEvents)?state.roadEvents:null;
       const chosen=new Set();
-      const legs=newTrip?W.route(CITY[state.job.from].depot.x,CITY[state.job.from].depot.z,CITY[state.job.to].node)?.legs: null;
+      const farm=Game.farmFor(state.job), start=newTrip && CITY[state.job.from].depot;
+      const legs=newTrip?(farm?W.farmRoute(start.x,start.z,farm):W.route(start.x,start.z,CITY[state.job.to].node))?.legs:null;
       const along=a=>legs?.some(l=>l.e===a.e&&a.s>=Math.min(l.from,l.to)&&a.s<=Math.max(l.from,l.to));
       const nearby=a=>player&&Math.hypot(player.x-a.x,player.z-a.z)<510;
       for(const label of routes){
@@ -12097,7 +12125,7 @@ const Yard = (() => {
       if (s.labelKey === key) continue;
       if (s.label) { scene.remove(s.label); s.label.material.map.dispose(); s.label.material.dispose(); }
       const cg = CARGO[j.cargo];
-      const tex = labelTex(mine ? ['ВАШ ПРИЦЕП №' + (s.k + 1), cg.name + ' → ' + CITY[j.to].name] : ['№' + (s.k + 1) + ' · ' + cg.name + ' → ' + CITY[j.to].name, fmtMoney(j.reward) + ' · ' + j.km + ' км · ' + j.mass + ' т'], mine ? '#3BFF8A' : '#FF6A2B');
+      const tex = labelTex(mine ? ['ВАШ ПРИЦЕП №' + (s.k + 1), cg.name + ' → ' + Game.destName(j)] : ['№' + (s.k + 1) + ' · ' + cg.name + ' → ' + Game.destName(j), fmtMoney(j.reward) + ' · ' + j.km + ' км · ' + j.mass + ' т'], mine ? '#3BFF8A' : '#FF6A2B');
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
       const f = { x: -Math.sin(s.pose.th), z: -Math.cos(s.pose.th) };
       sp.position.set(s.pose.x - f.x * 3, World.groundAt(s.pose.x, s.pose.z).h + 5.4, s.pose.z - f.z * 3); sp.scale.set(4.8, 1.5, 1);
@@ -12115,7 +12143,7 @@ const Yard = (() => {
     return { slot: s, d, a, ok: d < 1.15 && Math.abs(a) < 0.35 };
   }
   function dockState(truck) {
-    const S = Game.get(); if (!active || !S.job || S.job.stage !== 'deliver' || S.job.to !== active.city || !truck.trailer) return null;
+    const S = Game.get(); if (!active || !S.job || S.job.stage !== 'deliver' || Game.farmFor(S.job) || S.job.to !== active.city || !truck.trailer) return null;
     const lay = World.depotLayout(active.pad);
     const back = { x: Math.sin(truck.th), z: Math.cos(truck.th) };
     const rx = truck.tx + back.x * 1.9, rz = truck.tz + back.z * 1.9;   // задний борт: 1.9 м за осью
@@ -12175,7 +12203,7 @@ const Yard = (() => {
       void f;
     } else markerHitch.visible = false;
     const S = Game.get();
-    if (active && S.job && S.job.stage === 'deliver' && S.job.to === active.city) {
+    if (active && S.job && S.job.stage === 'deliver' && !Game.farmFor(S.job) && S.job.to === active.city) {
       const dk = ds?.dock || World.depotLayout(active.pad).docks[active.dockK];
       markerDock.visible = true; markerDock.position.set(dk.rear.x, World.groundAt(dk.rear.x, dk.rear.z).h + 0.05, dk.rear.z); markerDock.rotation.y = dk.th;
       markerDock.userData.mat.color.set(ds && ds.ok ? '#3BFF8A' : '#FFD23A');
@@ -14699,9 +14727,9 @@ const Game = (() => {
     if (!s.trucks.find(t => t.id === s.activeTruck)) s.activeTruck = s.trucks[0].id;
     s.drivers = (Array.isArray(st.drivers) ? st.drivers : []).filter(x => x && x.id);
     s.trips = (Array.isArray(st.trips) ? st.trips : []).filter(t => t && t.job && CITY[t.job.from] && CITY[t.job.to]);
-    const okJob = j => j && CARGO[j.cargo] && CITY[j.from] && CITY[j.to];
+    const okJob = j => j && (!j.farmId || G.farmFor(j)) && CARGO[j.cargo] && CITY[j.from] && CITY[j.to];
     s.boards = {};
-    if (st.boards && typeof st.boards === 'object') for (const [id, b] of Object.entries(st.boards)) if (CITY[id] && b && Array.isArray(b.jobs)) s.boards[id] = { jobs: b.jobs.filter(okJob), at: Number(b.at) || 0 };
+    if (st.boards && typeof st.boards === 'object') for (const [id, b] of Object.entries(st.boards)) if (CITY[id] && b && Array.isArray(b.jobs)) s.boards[id] = { jobs: b.jobs.filter(okJob), farmNext: Math.max(0,b.farmNext|0), at: Number(b.at) || 0 };
     for (const j of (Array.isArray(st.board) ? st.board : []).filter(okJob)) (s.boards[j.from] = s.boards[j.from] || { jobs: [], at: 0 }).jobs.push(j);
     s.board = [];
     s.discovered = (Array.isArray(st.discovered) ? st.discovered : ['msk']).filter(id => CITY[id]);
@@ -14818,7 +14846,7 @@ const Game = (() => {
   function makeJob(from, opts = {}) {
     const rng = Math.random;
     const truckMax = Math.max(...S.trucks.map(t => TRUCKS[t.type].maxMass));
-    let cargoPool = Object.entries(CARGO).filter(([k, c]) => c.level <= S.level + (opts.peek ? 2 : 0) && (!c.origin || c.origin === from));
+    let cargoPool = Object.entries(CARGO).filter(([k, c]) => !c.farmOnly && c.level <= S.level + (opts.peek ? 2 : 0) && (!c.origin || c.origin === from));
     const weights = cargoPool.map(([k, c]) => c.origin === from ? 4 : 1);
     let r = rng() * weights.reduce((a, b) => a + b, 0), ck = cargoPool[0][0];
     for (let i = 0; i < cargoPool.length; i++) { r -= weights[i]; if (r <= 0) { ck = cargoPool[i][0]; break; } }
@@ -14848,17 +14876,43 @@ const Game = (() => {
     return pick(disc);
   }
   // у каждого склада своя биржа: это прицепы, которые стоят на его стоянке
+  // В сохранении остаётся только ключ фермы. to хранит ближайший город.
+  G.farmFor = j => j?.farmId ? Places.sites.find(f=>f.farmId===j.farmId) : null;
+  G.destName = j => G.farmFor(j)?.name || CITY[j.to].name;
+  G.inFarm = (f,t) => {
+    const dx=t.x-f.ox,dz=t.z-f.oz,c=Math.cos(f.ry),s=Math.sin(f.ry);
+    const u=dx*c-dz*s,d=dx*s+dz*c-f.e.hw;
+    const [left,right,start,end]=f.yard[0];
+    return u>left+1 && u<right-1 && d>start+1 && d<end-1;
+  };
+  function farmJob(from,b){
+    const p=CITY[from].depot;
+    const distance=f=>Math.hypot(f.drop.x-p.x,f.drop.z-p.z);
+    const farms=Places.sites.filter(f=>f.farmId).sort((a,b)=>distance(a)-distance(b))
+      .filter((f,i)=>i<3 || World.nearestCity(f.x,f.z).city.id===from);
+    if(!farms.length)return;
+    const index=b.farmNext||0, f=farms[index%farms.length];
+    const path=World.farmRoute(p.x,p.z,f);
+    if(!path)return;
+    b.farmNext=(index+1)%farms.length;
+    const km=path.len*KM_PER_M, mass=8+index%5;
+    const base=km*ECON.ratePerKm*levelBonus()*(1+.06*S.upgrades.marketing)+mass*ECON.massRate;
+    b.jobs.push({id:uid('job'),from,to:World.nearestCity(f.x,f.z).city.id,farmId:f.farmId,
+      cargo:'feed',mass,dist:path.len,km:Math.round(km),reward:Math.round(base*1.2/100)*100,
+      timeMin:Math.round(km/55*60*1.55+65),premium:false,isNew:false,created:Date.now()});
+  }
   const BOARD_TTL = 25 * 60 * 1000;
   function cityBoard(id, force) {
     let b = S.boards[id]; if (!b) b = S.boards[id] = { jobs: [], at: 0 };
     const now = Date.now();
     b.jobs = b.jobs.filter(j => j.premium || j.starter || now - j.created < BOARD_TTL);
-    const target = 4 + Math.min(3, Math.floor(S.level / 3));
+    const target = 4 + Math.min(3, Math.floor(S.level / 3)) + Number(b.jobs.some(j=>j.farmId));
     if (force || !b.at || (b.jobs.length < target && now - b.at > 120000)) {
       let guard = 0;
       while (b.jobs.length < target && guard++ < 40) { const j = makeJob(id); if (b.jobs.some(o => o.to === j.to && o.cargo === j.cargo)) continue; b.jobs.push(j); }
       b.at = now;
     }
+    if(!b.jobs.some(j=>j.farmId) && !S.job?.farmId) farmJob(id,b);
     return b.jobs;
   }
   G.boardFor = id => (S && CITY[id]) ? cityBoard(id) : [];
@@ -14904,6 +14958,7 @@ const Game = (() => {
     const tr = G.activeTruck();
     if (!G.jobFits(j, tr)) return emit('toast', { t: `Груз ${j.mass} т — нужен тягач мощнее`, k: 'bad' });
     if (S.lesson && !['done','skip'].includes(S.lesson)) S.lesson = 'trip';
+    S.waypoint=null;
     S.job = Object.assign({}, j, { expenses: 0, stage: 'pickup', damage: 0, accepted: S.time });
     emit('roadTrip');
     removeJob(jobId);
@@ -14930,13 +14985,15 @@ const Game = (() => {
     j.stage = 'deliver'; j.loadedAt = S.time; j.deadline = S.time + j.timeMin; j.damage = 0;
     j._pose = opts.pose || null;
     emit('attach', j); emit('sfx', 'hitch');
-    emit('toast', { t: `${opts.pose ? 'Сцепка! ' : ''}Везите в г. ${CITY[j.to].name} · срок ${fmtDuration(j.timeMin)}`, k: 'good', i: '🔗' });
+    emit('toast', { t: `${opts.pose ? 'Сцепка! ' : ''}Пункт сдачи — ${Game.destName(j)} · срок ${fmtDuration(j.timeMin)}`, k: 'good', i: '🔗' });
     if (S.tutorial <= 2) S.tutorial = 3;
     emit('jobChanged'); G.save(true); emit('change');
   };
   G.unloadCargo = function (opts = {}) {
     const j = S.job; if (!j || j.stage !== 'deliver') return;
     const tr = G.activeTruck();
+    const farm=G.farmFor(j), t=opts.truck;
+    if(farm && (opts.dock || !t?.trailer || t.rolled || Math.abs(t.v)>=1.5 || !G.inFarm(farm,t)))return;
     const dmgPen = clamp(j.damage, 0, 100) / 100 * (1 - 0.15 * S.upgrades.insurance);
     const late = S.time - j.deadline;
     const timeF = late <= 0 ? 1.1 : Math.max(0.5, 1 - late / 60 * 0.1);
@@ -15070,12 +15127,13 @@ const Game = (() => {
   G.assignJob = function (jobId, driverId) {
     const j = findJob(jobId), d = S.drivers.find(x => x.id === driverId);
     if (!j || !d || !G.driverFree(d)) return emit('toast', { t: 'Нет свободного водителя', k: 'bad' });
+    if (j.farmId) return emit('toast',{t:'На ферму нужно ехать лично',k:'warn'});
     if (!S.discovered.includes(j.to)) return emit('toast', { t: 'Водители ездят только в открытые города', k: 'bad' });
     const tr = S.trucks.find(t => t.id === d.truckId);
     if (!G.jobFits(j, tr)) return emit('toast', { t: `${tr.name} не потянет ${j.mass} т`, k: 'bad' });
     removeJob(jobId);
     startTrip(j, d, Date.now(), false); emit('board');
-    emit('toast', { t: `${d.name} выехал: ${CITY[j.from].name} → ${CITY[j.to].name}`, k: 'good', i: '🚛' });
+    emit('toast', { t: `${d.name} выехал: ${CITY[j.from].name} → ${Game.destName(j)}`, k: 'good', i: '🚛' });
     refillBoard(false, 0); G.save(true); emit('change');
   };
   function startTrip(job, d, start, auto) {
@@ -15107,7 +15165,7 @@ const Game = (() => {
   function autoJobFor(d) {
     const tr = S.trucks.find(t => t.id === d.truckId); if (!tr) return null;
     const home = new Set(S.garages.map(g => g.city));
-    const cands = G.allJobs().filter(j => S.discovered.includes(j.to) && G.jobFits(j, tr) && !j.premium && !j.starter).sort((a, b) => (home.has(b.from) - home.has(a.from)) || b.reward - a.reward);
+    const cands = G.allJobs().filter(j => S.discovered.includes(j.to) && G.jobFits(j, tr) && !j.premium && !j.starter && !j.farmId).sort((a, b) => (home.has(b.from) - home.has(a.from)) || b.reward - a.reward);
     if (cands.length) { const j = cands[0]; removeJob(j.id); emit('board'); return j; }
     const from = pick(S.discovered); const j = makeJob(from);
     if (!S.discovered.includes(j.to) || !G.jobFits(j, tr)) return null;
@@ -15203,7 +15261,10 @@ const Game = (() => {
       const ds = Yard.dockState(truck); if (ds && ds.ok) return { kind: 'dock', label: 'Сдать у рампы · +10%', icon: '🅿️', slow };
     }
     // Весь двор склада назначения принимает груз. Точная парковка у рампы проверяется выше.
-    if (j && j.stage === 'deliver' && truck.trailer && !truck.rolled) {
+    const farm=G.farmFor(j);
+    if(farm && j.stage==='deliver' && truck.trailer && !truck.rolled && G.inFarm(farm,truck))
+      return {kind:'unload',label:'Сдать на ферме',icon:'🌾',slow};
+    if (!farm && j && j.stage === 'deliver' && truck.trailer && !truck.rolled) {
       const depot = CITY[j.to].depot;
       const distance = World.padDist(depot, truck.x, truck.z);
       if (World.atDepot(depot,truck.x,truck.z)) return { kind: 'unload', label: 'Сдать груз', icon: '💰', slow };
@@ -16011,7 +16072,7 @@ const UI = (() => {
     const p = Main.playerPos(), local = World.inCity(p.x,p.z);
     const nearest = local || CITIES.reduce((a,b) => Math.hypot(b.x-p.x,b.z-p.z) < Math.hypot(a.x-p.x,a.z-p.z) ? b : a);
     const place = Game.isNew ? 'Москва' : (local ? local.name : nearest.name + ' · окрестности');
-    const route = j ? CITY[j.from].name + ' → ' + CITY[j.to].name : place;
+    const route = j ? CITY[j.from].name + ' → ' + Game.destName(j) : place;
     const cargo = j ? CARGO[j.cargo].name + ' · ' + j.mass + ' т' : '';
     const stage = j ? (j.stage === 'pickup' ? 'Забрать груз' : 'В пути') : 'Свободный рейс';
     return {route, cargo, stage, truck: TRUCKS[tr.type].name};
@@ -16099,8 +16160,8 @@ const UI = (() => {
     const cg = CARGO[j.cargo];
     c.innerHTML = `<div class="job-live">
       <div class="job-ico" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div>
-      <div class="job-txt"><b>${cg.name} · ${j.mass} т</b><small>${CITY[j.from].name} → ${CITY[j.to].name} · <span class="good">${fmtMoneyShort(j.reward)}</span></small>
-      <div class="job-stage ${j.stage}">${j.stage === 'pickup' ? (Main.isTouch() ? 'Склад · ' : 'Забрать на складе: ') + CITY[j.from].name : 'Доставить: ' + CITY[j.to].name}</div>
+      <div class="job-txt"><b>${cg.name} · ${j.mass} т</b><small>${CITY[j.from].name} → ${Game.destName(j)} · <span class="good">${fmtMoneyShort(j.reward)}</span></small>
+      <div class="job-stage ${j.stage}">${j.stage === 'pickup' ? (Main.isTouch() ? 'Склад · ' : 'Забрать на складе: ') + CITY[j.from].name : 'Доставить: ' + Game.destName(j)}</div>
       ${j.stage === 'deliver' ? `<div class="mini-bar dmg"><span id="cargoDmg" style="width:${100 - j.damage}%"></span></div>` : ''}</div></div>`;
   }
   // На телефоне показываем манёвр, когда до него не более 100 м в мире игры.
@@ -16273,7 +16334,7 @@ const UI = (() => {
     const j = r.job, cg = CARGO[j.cargo];
     const lateTxt = r.late <= 0 ? `<span class="good">вовремя · +10%</span>` : `<span class="bad">опоздание ${fmtDuration(r.late)} · −${Math.round((1 - r.timeF) * 100)}%</span>`;
     U.modal(`<div class="result">
-      <div class="result-head"><div class="job-ico big" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div><div><small>Доставлено</small><h2>${cg.name}</h2><p class="muted">${CITY[j.from].name} → ${CITY[j.to].name} · ${j.km} км · ${j.mass} т</p></div></div>
+      <div class="result-head"><div class="job-ico big" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div><div><small>Доставлено</small><h2>${cg.name}</h2><p class="muted">${CITY[j.from].name} → ${Game.destName(j)} · ${j.km} км · ${j.mass} т</p></div></div>
       <div class="result-rows">
         <div><span>Ставка по заказу</span><b>${fmtMoney(j.reward)}</b></div>
         ${r.dock ? `<div><span>Парковка у рампы</span><b class="good">+10%</b></div>` : ''}
@@ -16353,7 +16414,7 @@ const UI = (() => {
       </button>
       <div id="boardOptions">
       <label><span>Сортировка</span><select data-jf="sort">${[['pay', 'Оплата'], ['perkm', '₽ за км'], ['near', 'Склад ближе'], ['short', 'Короткие рейсы'], ['long', 'Дальние рейсы'], ['light', 'Лёгкий груз']].map(([v, l]) => opt(v, l, jf.sort === v)).join('')}</select></label>
-      <label><span>Куда</span><select data-jf="dest">${opt('', 'Любой город', !jf.dest)}${CITIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => opt(c.id, c.name, jf.dest === c.id)).join('')}</select></label>
+      <label><span>Куда</span><select data-jf="dest">${opt('', 'Все направления', !jf.dest)}${opt('farms','Фермы',jf.dest==='farms')}${CITIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => opt(c.id, c.name, jf.dest === c.id)).join('')}</select></label>
       <label class="chk"><input type="checkbox" data-jf="fit" ${jf.fit ? 'checked' : ''}><span>Мой тягач · до ${TRUCKS[tr.type].maxMass} т</span></label>
       <label class="chk"><input type="checkbox" data-jf="fresh" ${jf.fresh ? 'checked' : ''}><span>В новые города</span></label>
       <div class="filter-actions">
@@ -16364,12 +16425,12 @@ const UI = (() => {
     </div>`;
     if (S.job) {
       const j = S.job, cg = CARGO[j.cargo];
-      html += `<div class="card current-job"><div class="job-ico" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div><div class="grow"><small class="muted">Текущий заказ</small><b>${cg.name} · ${CITY[j.from].name} → ${CITY[j.to].name}</b><small>${j.stage === 'pickup' ? 'Едем на склад за грузом' : 'Груз в прицепе'}</small></div><div class="pay">${fmtMoney(j.reward)}</div>${btn('Отменить', 'ghost sm', 'data-act="cancelJob"')}</div>`;
+      html += `<div class="card current-job"><div class="job-ico" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div><div class="grow"><small class="muted">Текущий заказ</small><b>${cg.name} · ${CITY[j.from].name} → ${Game.destName(j)}</b><small>${j.stage === 'pickup' ? 'Едем на склад за грузом' : 'Груз в прицепе'}</small></div><div class="pay">${fmtMoney(j.reward)}</div>${btn('Отменить', 'ghost sm', 'data-act="cancelJob"')}</div>`;
     }
     let jobs = (all ? Game.allJobs() : Game.boardFor(boardCity)).slice();
-    if (jf.dest) jobs = jobs.filter(j => j.to === jf.dest);
+    if (jf.dest) jobs = jobs.filter(j => jf.dest==='farms' ? j.farmId : !j.farmId && j.to === jf.dest);
     if (jf.fit) jobs = jobs.filter(j => Game.jobFits(j, tr));
-    if (jf.fresh) jobs = jobs.filter(j => !S.discovered.includes(j.to));
+    if (jf.fresh) jobs = jobs.filter(j => !j.farmId && !S.discovered.includes(j.to));
     const perKm = j => j.reward / Math.max(1, j.km);
     const cmp = { pay: (a, b) => b.reward - a.reward, perkm: (a, b) => perKm(b) - perKm(a), near: (a, b) => kmTo(a.from) - kmTo(b.from) || b.reward - a.reward, short: (a, b) => a.km - b.km, long: (a, b) => b.km - a.km, light: (a, b) => a.mass - b.mass }[jf.sort] || ((a, b) => b.reward - a.reward);
     jobs.sort((a, b) => (b.premium - a.premium) || cmp(a, b));
@@ -16378,14 +16439,14 @@ const UI = (() => {
     for (const j of jobs) {
       const cg = CARGO[j.cargo], fits = Game.jobFits(j, tr), here = j.from === yardCity, slot = here ? Yard.slotOf(j.id) : -1;
       const pickupKm = kmTo(j.from);
-      const canDrivers = freeDrivers.filter(d => { const t = S.trucks.find(x => x.id === d.truckId); return t && Game.jobFits(j, t); });
+      const canDrivers = j.farmId ? [] : freeDrivers.filter(d => { const t = S.trucks.find(x => x.id === d.truckId); return t && Game.jobFits(j, t); });
       html += `<div class="card job ${j.premium ? 'premium' : ''} ${!fits ? 'locked' : ''}">
         <div class="job-ico" style="background:${TRAILER_COL[cg.trailer]}">${cg.icon}</div>
         <div class="job-main">
           <div class="job-title"><b>${cg.name}</b><span class="muted mass">${j.mass} т</span>
-            ${j.premium ? '<span class="tag gold">⭐ премиум</span>' : ''}${j.isNew && !S.discovered.includes(j.to) ? '<span class="tag blue">новый город +15%</span>' : ''}${cg.origin ? '<span class="tag">местный</span>' : ''}${cg.frag >= 1.8 ? '<span class="tag red">хрупкий</span>' : ''}</div>
-          <div class="job-route"><b class="from">${CITY[j.from].name}</b><span class="arr">→</span><b class="destination">${CITY[j.to].name}</b><span class="muted trip-time">${j.km} км · ${fmtDuration(j.timeMin)}</span></div>
-          <div class="job-sub muted">${all ? CITY[j.from].name + ' · ' : ''}${here ? (slot >= 0 ? 'Прицеп №' + (slot + 1) : 'Вы на складе') : (pickupKm <= 1 ? 'Склад рядом' : 'До склада ≈ ' + pickupKm + ' км')} · <b>${Math.round(perKm(j))} ₽/км</b>${!fits ? ` <span class="bad">Нужен тягач от ${j.mass} т</span>` : ''}</div>
+            ${j.farmId ? '<span class="tag blue">Ферма +20%</span>' : ''}${j.premium ? '<span class="tag gold">⭐ премиум</span>' : ''}${j.isNew && !S.discovered.includes(j.to) ? '<span class="tag blue">новый город +15%</span>' : ''}${cg.origin ? '<span class="tag">местный</span>' : ''}${cg.frag >= 1.8 ? '<span class="tag red">хрупкий</span>' : ''}</div>
+          <div class="job-route"><b class="from">${CITY[j.from].name}</b><span class="arr">→</span><b class="destination">${Game.destName(j)}</b><span class="muted trip-time">${j.km} км · ${fmtDuration(j.timeMin)}</span></div>
+          <div class="job-sub muted">${j.farmId ? CITY[j.to].name+' · '+(Game.farmFor(j)?.drive.paved?'твёрдое покрытие':'грунтовка')+' · ' : ''}${all ? CITY[j.from].name + ' · ' : ''}${here ? (slot >= 0 ? 'Прицеп №' + (slot + 1) : 'Вы на складе') : (pickupKm <= 1 ? 'Склад рядом' : 'До склада ≈ ' + pickupKm + ' км')} · <b>${Math.round(perKm(j))} ₽/км</b>${!fits ? ` <span class="bad">Нужен тягач от ${j.mass} т</span>` : ''}</div>
         </div>
         <div class="job-side">
           <div class="pay">${fmtMoney(j.reward)}</div>
@@ -17292,7 +17353,7 @@ const Main = (() => {
       case 'couple': { truck.v = 0; const pose = Yard.couple(); Game.loadCargo({ pose }); break; }
       case 'load': truck.v = 0; Yard.release(S.job && S.job.id); Game.loadCargo({ auto: true }); break;
       case 'dock': truck.v = 0; Game.unloadCargo({ dock: true }); break;
-      case 'unload': truck.v = 0; Game.unloadCargo({}); break;
+      case 'unload': truck.v = 0; Game.unloadCargo({truck}); break;
       case 'fuel': Game.refuel(truck); break;
       case 'repair': Game.repair(truck); dmgWarn = 0; break;
       case 'rest': M.openRest(); break;
@@ -17340,13 +17401,16 @@ const Main = (() => {
   function navTarget() {
     if (S.waypoint && CITY[S.waypoint]) { const c = CITY[S.waypoint]; return { node: c.node, x: c.depot.zones[0].x, z: c.depot.zones[0].z, name: c.name, waypoint: true, city: c.id }; }
     const j = S.job; if (!j) return null;
+    const farm=j.stage==='deliver' && Game.farmFor(j);
+    if(farm)return {...farm.drop,farm,name:farm.name};
     const c = CITY[j.stage === 'pickup' ? j.from : j.to], z = c.depot.zones[0];
     return { node: c.node, x: z.x, z: z.z, name: (j.stage === 'pickup' ? 'Склад · ' : 'Доставка · ') + c.name, city: c.id };
   }
   function updateRoute() {
     const t = navTarget();
     if (!t) { route = null; navInfo = null; return; }
-    if (Math.hypot(t.x - truck.x, t.z - truck.z) < 60) { route = [{ x: truck.x, z: truck.z }, { x: t.x, z: t.z }]; }
+    if(t.farm)route=World.farmRoute(truck.x,truck.z,t.farm)?.pts || [t.farm.drop];
+    else if (Math.hypot(t.x - truck.x, t.z - truck.z) < 60) { route = [{ x: truck.x, z: truck.z }, { x: t.x, z: t.z }]; }
     else {
       const r = World.route(truck.x, truck.z, t.node);
       route = r ? r.pts.slice() : [{ x: truck.x, z: truck.z }];
@@ -17384,7 +17448,7 @@ const Main = (() => {
     }
     const rc = World.roadAt(truck.x, truck.z, 20), road = rc && rc.e.label ? rc.e.label : (World.inCity(truck.x, truck.z) || {}).name || '';
     // Внутри нужного склада ориентируемся по рампе и прицепу. Масштаб трассы здесь неприменим.
-    const atDepot = !t.waypoint && World.atDepot(CITY[t.city].depot, truck.x, truck.z);
+    const atDepot = t.farm ? Game.inFarm(t.farm,truck) : !t.waypoint && World.atDepot(CITY[t.city].depot, truck.x, truck.z);
     if (atDepot) { rem = 0; turn = null; }
     const eta = fmtClock(S.time + rem * KM_PER_M / 70 * 60);
     return { name: t.name, km: rem * KM_PER_M, arrow: -rel, deadline, waypoint: t.waypoint, turn, road, eta, atDepot };
@@ -17454,7 +17518,7 @@ const Main = (() => {
         }
         if (lessonJob) {
           const o = lessonJob;
-          line = CITY[o.from].name + ' → ' + CITY[o.to].name + ' · ' + o.km + ' км';
+          line = CITY[o.from].name + ' → ' + Game.destName(o) + ' · ' + o.km + ' км';
           label = 'Взять · ' + fmtMoney(o.reward); action = 'take';
         } else line = control('jobs','Выберите заказ на бирже');
         break;
@@ -17469,6 +17533,7 @@ const Main = (() => {
           else line = 'Задом под прицеп' + (slot >= 0 ? ' №' + (slot+1) : '') + (hs ? ' · ' + hs.d.toFixed(1).replace('.',',') + ' м' : '') + '. Сами бесплатно, подача ' + fmtMoney(Game.autoHitchFee(j));
         } else if (it?.kind === 'dock') line = control('interact','Сдайте у рампы · +10%');
         else if (Yard.dockState(truck)?.d < 12 && truck.v < -.1) line = Yard.guide(truck);
+        else if (Game.farmFor(j)) line=it?.kind==='unload' ? control('interact','Сдайте комбикорм') : 'Сверните по маршруту и остановитесь во дворе фермы';
         else if (it?.kind === 'unload' || World.padDist(CITY[j.to].depot,truck.x,truck.z)<24)
           line = 'Стоп на площадке для сдачи или задом к рампе за +10%';
         else if (World.inCity(truck.x,truck.z) && truck.speedKmh > 60) line = control('brake','Снизьте скорость до 60 км/ч');
@@ -17518,7 +17583,7 @@ const Main = (() => {
       if (it && it.kind === 'load') return it.slow ? 'Нажмите «Загрузить груз»' : 'Остановитесь в жёлтой зоне склада';
       return 'Следуйте по синей линии навигатора к складу в г. ' + CITY[S.job.from].name;
     }
-    if (S.job && S.job.stage === 'deliver' && S.tutorial <= 3) return 'Довезите груз в г. ' + CITY[S.job.to].name + '. Удары и съезды с дороги портят груз';
+    if (S.job && S.job.stage === 'deliver' && S.tutorial <= 3) return 'Пункт сдачи — ' + Game.destName(S.job) + '. Удары и съезды с дороги портят груз';
     if (S.tutorial === 4) { if (!S._t4) S._t4 = Date.now(); if (Date.now() - S._t4 < 15000) return 'Отлично! Копите на второй грузовик и нанимайте водителей — меню ☰'; S.tutorial = 5; }
     if (truck.fuel < TRUCKS[truck.type].tank * 0.12) return 'Топливо на исходе — заезжайте на АЗС (красные значки «А» на карте)';
     if (truck.damage > 55) return 'Грузовик сильно побит — отремонтируйтесь на СТО при любой АЗС';

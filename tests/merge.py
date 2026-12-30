@@ -102,4 +102,5 @@ with sync_playwright() as pw:
     assert district["peak"] <= 20 and district["arrivals"] >= 2, district
     assert district["returned"] >= 2 and district["longest"] < 60, district
     assert district["directions"] == 2 and 3 < district["closest"] < 12, district
+    print(page.evaluate(Path(__file__).with_name("farm_jobs.js").read_text()))
     browser.close()
