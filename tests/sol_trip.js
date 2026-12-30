@@ -1,6 +1,6 @@
 // Из Клина по Красной на Набережную, через 1-ю Володарскую и Рабочую
 // обратно на Красную. Ведём тягач рулём и педалями без перестановки осей.
-()=>{
+(withTraffic=false)=>{
   const {truck:t,scene,S}=Main.debug();
   const v=Places.villages.find(v=>v.block);
   const rows=id=>World.tracks.find(r=>r.osm===id).rows;
@@ -32,6 +32,14 @@
   t.attachTrailer('products',S.company,scene,12);
   const trailerAxles=[...new Set(t.trailer.wheels.map(w=>w.parent.position.z))];
   if(trailerAxles.length!==3)throw Error('Ожидался трёхосный полуприцеп');
+  const stop=World.signalStop;
+  const seen=new Set();
+  if(withTraffic){
+    Traffic.clear();Traffic.scale=1;Traffic.setMax(16);
+    Traffic.update(.01,t);
+    Traffic.cars.splice(0,Traffic.cars.length,...Traffic.cars.filter(c=>c.e.local));
+    Traffic.setMax(0);
+  }
   let i=0,offPavement={},collisions=[],peak=0;
   // Удерживаем около 3 м/с, цель для руля на 6 м впереди.
   for(let frame=0;frame<6500&&i<route.length-3;frame++){
@@ -43,6 +51,11 @@
     const steer=Math.atan2(2*t.m.wb*side,dist(p,t)**2)/(.6-.49*t.v/26);
     const err=3-t.v;
     const events=t.update(.05,{throttle:Math.min(1,Math.max(0,err)),brake:Math.min(1,Math.max(0,-err)),steer:Math.max(-1,Math.min(1,steer))});
+    if(withTraffic){
+      World.signalStop=(node,e)=>e.local&&frame%600<300;
+      for(const h of Traffic.update(.05,t))if(collisions.length<5)collisions.push([i,'car',h.part]);
+      for(const c of Traffic.cars)if(c.e.local&&dist(c,t)<12)seen.add(c);
+    }
     for(const e of events)if(['static','knock'].includes(e.kind)&&collisions.length<3)collisions.push([i,e.kind,e.tag]);
     peak=Math.max(peak,Math.abs(Math.atan2(Math.sin(t.h-t.th),Math.cos(t.h-t.th))));
     const k=t.kingpin;
@@ -54,5 +67,6 @@
       }
     }
   }
-  return {finished:i>=route.length-3,peakDegrees:Math.round(peak*180/Math.PI),collisions,offPavement};
+  World.signalStop=stop;
+  return {encounters:seen.size,finished:i>=route.length-3,peakDegrees:Math.round(peak*180/Math.PI),collisions,offPavement};
 }

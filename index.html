@@ -7576,7 +7576,7 @@ const WorldGen = (() => {
     // OSM 249664845. Два подхода в доступной части квартала.
     const sol=Places.villages.find(v=>v.block);
     if(sol){
-      const nd={signal:{off:5}};
+      const nd=sol.localSignal={signal:{off:5,axis:new Map()}};
       for(const [id,axis] of [[53024217,0],[317544485,1]]){
         const rows=W.tracks.find(t=>t.osm===id).rows;
         const end=axis?rows[0]:rows.at(-1),p=axis?rows[10]:rows.at(-10);
@@ -12419,6 +12419,8 @@ const Traffic = (() => {
   T.scale = 1;
   T.init = function (sc, n, opts = {}) {
     scene = sc; maxCars = n; buildTypes();
+    const sol=Places.villages.find(v=>v.localSignal);
+    district=sol&&districtLane(sol);
     // краска с лаком: блики и отражение неба, как у настоящих машин; стёкла — тёмные и зеркальные
     const bodyMat = opts.pbr ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.22, envMapIntensity: 1.0 });
@@ -12735,6 +12737,128 @@ const Traffic = (() => {
     return true;
   }
 
+  // Отдельная полоса для легковых машин. Не добавляем дворы в граф
+  // навигатора грузовиков. Расстояния считаются по траектории правого ряда.
+  let district;
+  function districtLane(v){
+    const track=id=>World.tracks.find(t=>t.osm===id).rows;
+    const hwy=v.e,entry=v.s0+130,exit=entry+207.2*.65;
+    const start=hwy.len-entry-15,finish=hwy.len-exit+14;
+    const lane={kind:'street',lanes:[0],pts:[],cum:[],len:0,trimA:0,trimB:0,
+      hwy,start,finish,bends:[],local:true};
+    const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
+    function add(p){
+      const last=lane.pts.at(-1);
+      if(last){
+        const d=distance(last,p);
+        if(d<.001)return;
+        lane.len+=d;
+      }
+      lane.pts.push(p);lane.cum.push(lane.len);
+    }
+    const highway=s=>carPos({e:hwy,s,dir:-1,lane:1});
+    const row=(list,offset,both=true)=>list.map((p,i)=>{
+      const a=list[Math.max(i-1,0)],b=list[Math.min(i+1,list.length-1)];
+      // Перед правым поворотом берём шире, сохраняя запас до обочины.
+      const near=Math.min(distance(p,list[0]),both?distance(p,list.at(-1)):Infinity);
+      const k=offset*lerp(.57,1,smooth(12,29,near))/distance(a,b);
+      return {x:p.x-(b.z-a.z)*k,z:p.z+(b.x-a.x)*k,y:p.h};
+    });
+    // Скругление между двумя смещёнными полосами через пересечение касательных.
+    function bend(to){
+      const a=lane.pts.at(-1),b=to[0],prev=lane.pts.at(-2),next=to[1];
+      const x=a.x-prev.x,z=a.z-prev.z,u=next.x-b.x,w=next.z-b.z;
+      const t=((b.x-a.x)*w-(b.z-a.z)*u)/(x*w-z*u);
+      const cx=a.x+t*x,cz=a.z+t*z;
+      const first=lane.pts.length-1;
+      for(let j=1;j<=18;j++){
+        const f=j/18,g=1-f;
+        add({x:g*g*a.x+2*f*g*cx+f*f*b.x,z:g*g*a.z+2*f*g*cz+f*f*b.z,y:lerp(a.y,b.y,f)});
+      }
+      lane.bends.push({first,last:lane.pts.length-1,x:cx,z:cz});
+      to.slice(1).forEach(add);
+    }
+    const rab=track(53763451).concat(track(697850777).slice(1));
+    const vol=track(317544485).slice().reverse();
+    const ramp=track(238765451).slice().reverse(),ave=track(53024217);
+    const joint=ave.findIndex(p=>distance(p,ramp[0])<.01);
+    for(let i=0;i<=9;i++)add(highway(start+i));
+    bend(row(rab,2.65).filter(p=>distance(p,rab[0])>8&&distance(p,rab.at(-1))>11));
+    bend(row(vol,2.9).filter(p=>distance(p,vol[0])>11&&distance(p,vol.at(-1))>11));
+    const street=row(ave.slice(joint+4).reverse(),3.1,false).filter(p=>distance(p,ave.at(-1))>12);
+    for(const p of row(ramp,0).slice(2,-5)){
+      const a=street.at(-1),n=Math.ceil(distance(a,p)/1.4);
+      for(let j=1;j<=n;j++)street.push({x:lerp(a.x,p.x,j/n),z:lerp(a.z,p.z,j/n),y:lerp(a.y,p.y,j/n)});
+    }
+    bend(street);
+    bend([highway(finish-4),highway(finish)]);
+    // Усредняем положения по длине пути, чтобы на стыке съезда
+    // и смещённой полосы не появлялся излом в один кадр.
+    for(let pass=0;pass<3;pass++){
+      const points=lane.pts.map((p,i)=>{
+        const s=lane.cum[i],r=Math.min(3,s,lane.len-s);
+        if(r<.01)return p;
+        const a=World.pointOnEdge(lane,s-r),b=World.pointOnEdge(lane,s+r);
+        const x=(a.x+2*p.x+b.x)/4,z=(a.z+2*p.z+b.z)/4;
+        return {x,z,y:World.groundAt(x,z).h};
+      });
+      lane.len=0;lane.cum=[];lane.pts=[];
+      points.forEach(add);
+    }
+    for(const b of lane.bends){
+      b.start=lane.cum[b.first];b.end=lane.cum[b.last];
+    }
+    lane.signalNode=v.localSignal;
+    lane.signalNode.signal.axis.set(lane,1);
+    return lane;
+  }
+  function localDemand(flow,player){
+    if(!district)return 0;
+    const d=Math.hypot(player.x-district.pts[0].x,player.z-district.pts[0].z);
+    if(d>470||flow.want<2)return 0;
+    let count=0;
+    for(const c of T.cars)if(c.e===district||c.toDistrict)count++;
+    const target=Math.min(flow.night>.6?1:3,Math.ceil(flow.want/6));
+    if(!count&&T.cars.length<flow.want){
+      // Первичное заполнение только вдали от камеры.
+      for(const f of [.22,.54,.78].slice(0,target)){
+        if(T.cars.length>=flow.want)break;
+        const car={e:district,s:f*district.len,dir:1,lane:0,type:f===.54?'sedan':'lada',v:6,vmax:8,hit:0};
+        const p=carPos(car);
+        if(T.cars.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<20))continue;
+        if(Math.hypot(p.x-player.x,p.z-player.z)<(T._warm?300:75))continue;
+        Object.assign(car,p,{color:pick(TYPES[car.type].pal),h:Math.atan2(-p.tx,-p.tz)});
+        T.cars.push(car);count++;
+      }
+    }
+    return Math.max(0,target-count);
+  }
+  function localDrive(car,pc,dt){
+    const e=car.e,s=car.s;
+    let speed=8,gap=99,blink=0;
+    for(const turn of e.bends){
+      if(s>turn.end||turn.start-s>32)continue;
+      speed=Math.min(speed,Math.sqrt(25+5*Math.max(0,turn.start-s)));
+      if(turn.start-s<19)blink=1;
+      if(s<turn.start&&pc.some(p=>Math.hypot(p.x-turn.x,p.z-turn.z)<15))
+        gap=Math.min(gap,turn.start-s-3);
+    }
+    const stop=e.bends[2].start-s;
+    if(stop>0&&stop<38&&World.signalStop(e.signalNode,e))gap=Math.min(gap,stop-3);
+    // Пропускаем поток на Красной до начала правого поворота.
+    const merge=e.bends[3].start-s;
+    if(merge>0&&merge<42){
+      const busy=T.cars.some(o=>{
+        if(o.e!==e.hwy||o.dir!==-1||!occupies(o,1))return false;
+        const d=e.finish-o.s;
+        return d>-(tailLength(o)+8)&&d<Math.max(28,o.v*4.5);
+      });
+      const dest=e.pts.at(-1);
+      if(busy||pc.some(p=>Math.hypot(p.x-dest.x,p.z-dest.z)<24))gap=Math.min(gap,merge-2);
+    }
+    signal(car,blink,dt);
+    return {speed,gap};
+  }
   T.update = function (dt, player, minutes=720) {
     const px = player.x, pz = player.z;
     for (let i = T.cars.length - 1; i >= 0; i--) {
@@ -12745,6 +12869,7 @@ const Traffic = (() => {
     let tries = 0;
     // При падении спроса уже созданные машины уезжают за границу симуляции сами.
     const flow=trafficFlow(minutes,px,pz),want=flow.want;
+    let vacancies=localDemand(flow,player);
     // На старте заполняем ближний участок, в движении добавляем машины только вдали.
     if (T.cars.length < want) {
       const road = World.roadAt(px,pz,20), pf = player.forward;
@@ -12766,7 +12891,18 @@ const Traffic = (() => {
       const L = TYPES[car.type].L + (car.type === 'semi' ? 11 : 0);
       let gap = 99, approachSpeed = car.vmax;
       const Lc = TYPES[car.type].L;
-      if(car.turn)signal(car,car.indicator,dt);
+      if(vacancies>0&&car.e===district.hwy&&car.dir===-1&&car.lane===1&&!car.turn&&!car.change&&
+         !car.toDistrict&&!BIG[car.type]&&district.start-car.s>65&&district.start-car.s<72){
+        car.toDistrict=true;vacancies--;
+      }
+      if(car.e.local){
+        const plan=localDrive(car,pc,dt);
+        gap=plan.gap;approachSpeed=plan.speed;
+      }else if(car.toDistrict){
+        const left=district.start-car.s;
+        approachSpeed=Math.sqrt(36+6*Math.max(0,left));
+        signal(car,left<35?1:0,dt);
+      }else if(car.turn)signal(car,car.indicator,dt);
       else laneTraffic(car,player,pc,dt);
       if(car.e.works&&car.dir===1&&!car.turn){
         if(car.lane===1&&!car.change&&car.s<car.e.works)
@@ -12777,6 +12913,8 @@ const Traffic = (() => {
           if (o === car || o.turn || o.e !== car.e || o.dir !== car.dir || (!occupies(o,car.lane)&&!(car.change&&occupies(o,car.change.to)))) continue;
           const d = o.s - car.s; if (d > 0) gap = Math.min(gap, d - tailLength(o) - Lc/2);
         }
+      }
+      if(!car.turn&&!car.e.local){
         const endNode = nodeOf(car), left = car.e.len - car.s - (car.dir > 0 ? car.e.trimB : car.e.trimA);
         // Выбираем выезд один раз, до торможения. Ожидание не меняет направление.
         if(left<110){
@@ -12836,7 +12974,12 @@ const Traffic = (() => {
         if(car.change&&car.s>=car.change.start+car.change.len){
           car.exitPlan=null;car.lane=car.change.to;car.returnRight=car.lane===0;car.change=null;
         }
-        const sEnd = car.e.len - (car.dir > 0 ? car.e.trimB : car.e.trimA) - 2;
+        if(car.toDistrict&&car.s>=district.start){
+          Object.assign(car,{e:district,s:car.s-district.start,lane:0,dir:1,toDistrict:false,exitPlan:null});
+        }else if(car.e.local&&car.s>=car.e.len){
+          Object.assign(car,{e:district.hwy,s:district.finish+car.s-car.e.len,lane:1,dir:-1,vmax:speedFor(district.hwy,car.x,car.z)});
+        }
+        const sEnd = car.e.local?Infinity:car.e.len - (car.dir > 0 ? car.e.trimB : car.e.trimA) - 2;
         if (car.s > sEnd && car.exitPlan && canEnter(car, nodeOf(car))) startTurn(car);
         else { if (car.s > sEnd) { car.s = sEnd; car.v = 0; } Object.assign(car, carPos(car)); }
       }
