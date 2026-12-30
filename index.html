@@ -12642,8 +12642,8 @@ const Traffic = (() => {
       const radial=(dx*p.tx+dz*p.tz)/Math.max(120,Math.hypot(dx,dz));
       forward+=.25*radial*flow.commute;
     }
-    const dir=Math.random()<forward?1:-1;
-    const lane = Math.floor(Math.random() * e.lanes.length);
+    const dir=target?.toDistrict?-1:Math.random()<forward?1:-1;
+    const lane=target?.toDistrict?1:Math.floor(Math.random()*e.lanes.length);
     const s = dir > 0 ? sEdge : e.len - sEdge;
     if(e.works&&dir>0&&lane===1&&s>e.works-170&&s<e.works+65)return null;
     if (sEdge < e.trimA + 4 || sEdge > e.len - e.trimB - 4) return null;
@@ -12676,6 +12676,10 @@ const Traffic = (() => {
     if(e.kind==='hw' && flow.night && Math.random()<.30*flow.night)
       type=Math.random()<.75?'semi':'lorry';
     if (BIG[type] && e.kind === 'street') type = 'van';   // длинные машины по городским улицам не ездят — не помещаются в повороты
+    if(target?.toDistrict){
+      car.toDistrict=true;
+      if(BIG[type])type=pick(['lada','niva','hatch','sedan']);
+    }
     car.type = type; car.color = pick(TYPES[type].pal);
     car.vmax = speedFor(e, p.x, p.z) * (BIG[type] ? 0.82 : 0.88 + Math.random() * 0.22);
     car.v = car.vmax * 0.8;
@@ -12870,6 +12874,13 @@ const Traffic = (() => {
     // При падении спроса уже созданные машины уезжают за границу симуляции сами.
     const flow=trafficFlow(minutes,px,pz),want=flow.want;
     let vacancies=localDemand(flow,player);
+    // Квартал заполняем из общего лимита. Новые машины едут со стороны
+    // Клина и проходят проверку дистанции и свободного места в правом ряду.
+    if(vacancies&&T._warm&&T.cars.length<want){
+      const e=district.hwy,at=e.len-e.trimB-6;
+      const car=trySpawn(px,pz,300,490,{e,at,toDistrict:true},flow);
+      if(car){T.cars.push(car);vacancies--;}
+    }
     // На старте заполняем ближний участок, в движении добавляем машины только вдали.
     if (T.cars.length < want) {
       const road = World.roadAt(px,pz,20), pf = player.forward;
@@ -12892,7 +12903,7 @@ const Traffic = (() => {
       let gap = 99, approachSpeed = car.vmax;
       const Lc = TYPES[car.type].L;
       if(vacancies>0&&car.e===district.hwy&&car.dir===-1&&car.lane===1&&!car.turn&&!car.change&&
-         !car.toDistrict&&!BIG[car.type]&&district.start-car.s>65&&district.start-car.s<72){
+         !car.toDistrict&&!car.visitedDistrict&&!BIG[car.type]&&district.start-car.s>65&&district.start-car.s<72){
         car.toDistrict=true;vacancies--;
       }
       if(car.e.local){
@@ -12977,7 +12988,7 @@ const Traffic = (() => {
         if(car.toDistrict&&car.s>=district.start){
           Object.assign(car,{e:district,s:car.s-district.start,lane:0,dir:1,toDistrict:false,exitPlan:null});
         }else if(car.e.local&&car.s>=car.e.len){
-          Object.assign(car,{e:district.hwy,s:district.finish+car.s-car.e.len,lane:1,dir:-1,vmax:speedFor(district.hwy,car.x,car.z)});
+          Object.assign(car,{visitedDistrict:true,e:district.hwy,s:district.finish+car.s-car.e.len,lane:1,dir:-1,vmax:speedFor(district.hwy,car.x,car.z)});
         }
         const sEnd = car.e.local?Infinity:car.e.len - (car.dir > 0 ? car.e.trimB : car.e.trimA) - 2;
         if (car.s > sEnd && car.exitPlan && canEnter(car, nodeOf(car))) startTurn(car);

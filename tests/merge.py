@@ -95,4 +95,8 @@ with sync_playwright() as pw:
     print(meeting)
     assert meeting["finished"] and meeting["encounters"] >= 1, meeting
     assert not meeting["collisions"] and not meeting["offPavement"], meeting
+    district = page.evaluate(Path(__file__).with_name("district_flow.js").read_text())
+    print(district)
+    assert district["peak"] <= 20 and district["arrivals"] >= 2, district
+    assert district["returned"] >= 2 and district["longest"] < 60, district
     browser.close()
