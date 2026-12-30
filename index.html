@@ -1065,7 +1065,7 @@ body.touch .toast span:last-child,body.touch .hint span:last-child {
 <div id="mapview" class="overlay mapview hidden">
   <canvas id="mapCanvas"></canvas>
   <div class="map-top">
-    <div class="map-title"><b>Карта региона</b><span class="legend"><i class="lg-hw"></i>трассы <i class="lg-depot">С</i>склады <i class="lg-gas">А</i>АЗС <i class="lg-drv"></i>водители</span><small class="osm-attr">© участники OpenStreetMap · ODbL</small></div>
+    <div class="map-title"><b>Карта региона</b><span class="legend"><i class="lg-hw"></i>трассы <i class="lg-depot">С</i>склады <i class="lg-gas">А</i>АЗС <i class="lg-depot" style="background:#185541">П</i>погрузка <i class="lg-drv"></i>водители</span><small class="osm-attr">© участники OpenStreetMap · ODbL</small></div>
     <button id="mapClose" class="close" aria-label="Закрыть">✕</button>
   </div>
   <div class="map-zoom"><button class="round" aria-label="Приблизить" data-act="mapZoom" data-v="in">＋</button><button class="round" aria-label="Отдалить" data-act="mapZoom" data-v="out">－</button><button class="round" aria-label="Показать мой грузовик" data-act="mapMe">◎</button></div>
@@ -1468,6 +1468,9 @@ const PAINTS = ['#C4561F', '#D88A2B', '#D4AE3A', '#3E7A47', '#2E7C78', '#2F5D9E'
 // ---------------- грузы ----------------
 // trailer: tent | reefer | tank | flat ; load — что лежит на платформе
 const CARGO = {
+  potatoes: { name:'Картофель', icon:'🥔', trailer:'tent', mass:[12,12], mult:1.07, frag:.8, level:1, farmOnly:true },
+  carrots: { name:'Морковь', icon:'🥕', trailer:'tent', mass:[9,9], mult:1.12, frag:1, level:1, farmOnly:true },
+  apples: { name:'Яблоки', icon:'🍎', trailer:'tent', mass:[8,8], mult:1.22, frag:1.45, level:1, farmOnly:true },
   feed: { name: 'Комбикорм', icon: '🌾', trailer: 'tent', mass: [8, 12], mult: 1, frag: 0.8, level: 1, farmOnly: true },
   products: { name: 'Продукты', icon: '🥫', trailer: 'tent', mass: [8, 16], mult: 1.0, frag: 1.0, level: 1 },
   furniture: { name: 'Мебель', icon: '🛋️', trailer: 'tent', mass: [6, 12], mult: 1.08, frag: 1.25, level: 1 },
@@ -1717,6 +1720,16 @@ class Geo {
     g.setIndex(this.vc > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : new THREE.Uint16BufferAttribute(this.i, 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
+  }
+}
+// Запас по обе стороны полосы для дробного покрытия пикселя.
+// uv.x от 0 до 1 соответствует фактической ширине краски.
+class PaintGeo extends Geo {
+  constructor(){super(true);}
+  quad(a,b,c,d,color){
+    const extend=(p,q)=>p.map((v,i)=>v+.5*(v-q[i]));
+    super.quad(extend(a,b),extend(b,a),extend(c,d),extend(d,c),color,
+      [-.5,0,1.5,0,1.5,1,-.5,1]);
   }
 }
 // Накопитель, где у каждой вершины есть номер объекта (aKo): так сбитый знак
@@ -3107,6 +3120,7 @@ const World = (() => {
   W.atDepot = (p,x,z)=>padDist(p,x,z)<=0 || !!(p.service && servicePadAt(x,z)===p);
   const dirtGrid=new SpatialHash(32), dirtList=[];
   W.tracks=[];
+  W.pickups=new Map();
   const pitGrid=new SpatialHash(12),pitList=[];
   W.potholes=[];
   W.addPit=function(p){
@@ -6252,7 +6266,7 @@ const WorldGen = (() => {
     if (!c) {
       c = { ix, iz, x: WORLD.minX + (ix + 0.5) * CH, z: WORLD.minZ + (iz + 0.5) * CH, group: new THREE.Group(),
         rdHw: new Geo(true), rdRd: new Geo(true), rdSt: new Geo(true), rdDrive: new Geo(true), asph: new Geo(true), conc: new Geo(true), gravel: new Geo(true), walk: new Geo(true),
-        mark: new Geo(), prop: new Geo(), sign: new Geo(true), sign2: new Geo(true), lamp: new Geo(), pool: new Geo(true), wires: [],
+        mark: new PaintGeo(), prop: new Geo(), sign: new Geo(true), sign2: new Geo(true), lamp: new Geo(), pool: new Geo(true), wires: [],
         koProp: new GeoK(), koSign: new GeoK(true), koSign2: new GeoK(true), koLamp: new GeoK(), koPool: new GeoK(true), koMeshes: [] };
       chunks.set(key, c); scene.add(c.group);
     }
@@ -6311,7 +6325,18 @@ const WorldGen = (() => {
       };
     }
     M.gravel = lm(Tex.gravel, true); M.walk = lm(Tex.paving, true);
-    M.mark = MAT({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, roughness: 0.8 });
+    M.mark = MAT({ vertexColors: true, transparent:true, depthWrite:false, polygonOffset:true,
+      polygonOffsetFactor:-1, polygonOffsetUnits:-4, roughness:0.8 });
+    M.mark.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying float vPaint;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvPaint = uv.x;');
+      shader.fragmentShader = 'varying float vPaint;\n' + shader.fragmentShader.replace(
+        '#include <color_fragment>', `#include <color_fragment>
+        float pixel = max(fwidth(vPaint), 0.001);
+        float coverage = min(1.0, vPaint + pixel*.5) - max(0.0, vPaint - pixel*.5);
+        diffuseColor.a *= max(coverage,0.0) / pixel;
+        `);
+    };
     M.prop = MAT({ vertexColors: true, roughness: 0.85 });
     M.shiny = Q.pbr ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.55 }) : new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: new THREE.Color('#fff2c4') });
     M.glass = Q.pbr ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.4 }) : new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: new THREE.Color('#ffffff') });
@@ -7184,6 +7209,80 @@ const WorldGen = (() => {
     const center=Places.at(e,s,sg,e.hw+48);
     f.drop={x:center.x,z:center.z};
   }
+  // Игровые пункты сбора урожая на концах существующих сельских дорог.
+  function fieldPickups(){
+    for(const v of Places.villages)for(const a of v.fieldRoads||[]){
+      const drive=World.tracks.find(t=>t.osm===a.osm),rows=drive.rows;
+      const end=rows.at(-1), mouth=World.pointOnEdge(v.e,a.s);
+      // Подбираем прямой участок под всю сцепку, проверяя уже построенный мир.
+      let pose;
+      for(let i=rows.length-2;i>=4&&!pose;i--){
+        const p=rows[i];
+        const rear=rows.slice(i+1).find(q=>Math.hypot(q.x-p.x,q.z-p.z)>=13);
+        if(!rear)continue;
+        const h=Math.atan2(rear.x-p.x,rear.z-p.z);
+        let clear=true;
+        for(let d=-5;d<=13;d++){
+          const x=p.x+d*Math.sin(h),z=p.z+d*Math.cos(h);
+          if(World.collideCircle(x,z,1.6)||World.isWater(x,z,-.4)||
+             !rows.some(q=>Math.hypot(x-q.x,z-q.z)<q.w-1.2)){clear=false;break;}
+        }
+        if(clear)pose={x:p.x,z:p.z,h};
+      }
+      if(!pose)continue;
+      const cargo=['potatoes','carrots','apples'][a.osm%3];
+      const f={name:v.name,osm:a.osm,e:v.e,s:a.s,cargo,pose,drop:end,ox:mouth.x,oz:mouth.z,drive};
+      World.pickups.set(a.osm,f);
+      const q=rows.at(-2),ry=Math.atan2(end.x-q.x,end.z-q.z),dx=Math.sin(ry),dz=Math.cos(ry);
+      const ch=chunkAt(end.x,end.z);
+      const uv=Tex.signs.make('load_'+cargo,240,96,(g,w,h)=>{
+        g.fillStyle='#185541';g.fillRect(0,0,w,h);
+        g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(4,4,w-8,h-8);
+        g.fillStyle='#fff';g.textAlign='center';g.font='800 23px Manrope, Arial';
+        g.fillText('ПОГРУЗКА',w/2,34);
+        g.font='800 29px Manrope, Arial';g.fillText(CARGO[cargo].name.toUpperCase(),w/2,74);
+      });
+      // Щит за торцом дороги. Ящики ставим только на свободной сухой площадке.
+      const x=end.x+dx*5,z=end.z+dz*5,y=World.terrainH(x,z);
+      const floor=Math.max(end.h,y)+.12;
+      const shed=Math.abs(y-end.h)<.48 && !World.isWater(x,z,-.5) &&
+        [-3,0,3].every(u=>!World.collideCircle(x+u*dz,z-u*dx,1.4));
+      // Стыкуем торец проезда и порог навеса. Одинаковый профиль для колёс и сетки.
+      const apron=[{...end,first:true,last:false}];
+      for(let i=1;i<=4;i++){
+        const u=i/4,d=u*(shed?3.22:4.5),px=end.x+dx*d,pz=end.z+dz*d;
+        const h=Math.max(lerp(end.h,shed?floor:y+.08,u),World.terrainH(px,pz)+.055);
+        const row={x:px,z:pz,h,w:lerp(end.w,3.4,u),last:i===4};
+        const edge=(r,side)=>[r.x+dz*r.w*side,r.h,r.z-dx*r.w*side];
+        const prev=apron.at(-1);
+        surfaceQuad(drive.paved?ch.conc:ch.gravel,edge(prev,-1),edge(prev,1),edge(row,1),edge(row,-1),col('#B3A28A'),4);
+        apron.push(row);
+      }
+      World.indexSurface(apron,drive.paved);
+      if(shed){
+        ch.prop.box(x,floor-1,z,6.8,1,3.6,col('#918A7F'),ry);
+        for(const u of [-3.15,3.15])for(const d of [-1.45,1.45])
+          ch.prop.box(x+u*dz+d*dx,floor,z-u*dx+d*dz,.16,3.15,.16,col('#59483C'),ry);
+        ch.prop.box(x+dx*1.55,floor,z+dz*1.55,6.5,2.95,.12,col('#B2A388'),ry);
+        ch.prop.box(x,floor+2.94,z,6.7,.24,3.4,col('#65492E'),ry);
+        ch.prop.box(x,floor+3.18,z,7.1,.14,4,col('#496256'),ry);
+        World.addBox(x,z,6.8,3.6,ry,'bld');
+        signQuad(ch,x-1.85*dx,floor+2.12,z-1.85*dz,-dx,-dz,2.7,1.08,uv);
+      }else{
+        ch.prop.box(x,y-.3,z,.12,2.6,.12,col('#61696A'),ry);
+        signQuad(ch,x,y+1.8,z,-dx,-dz,3,1.2,uv);
+      }
+      for(const side of [-1,1]){
+        const px=x+side*dz*2,pz=z-side*dx*2,py=shed?floor+.15:World.terrainH(px,pz);
+        if(!shed && (World.isWater(px,pz,-.4)||World.collideCircle(px,pz,1.5)||Math.abs(py-y)>.6))continue;
+        for(let k=0;k<3;k++){
+          ch.prop.box(px,py-.15+k*.64,pz,1.65,.62,1.15,col('#AA7643'),ry);
+          for(let j=0;j<3;j++)ch.prop.box(px,py+k*.64+j*.18,pz,1.69,.125,1.19,col('#DFB578'),ry);
+        }
+        World.addBox(px,pz,1.69,1.19,ry,'bld');
+      }
+    }
+  }
   function buildTracks(){
     const W=World,p=CITY.tvr.depot,e=W.nodeById[p.node].adj[0].e;
     // OSM 1548944691 (grade5), первый узел общий с Деловой улицей.
@@ -7707,13 +7806,16 @@ const WorldGen = (() => {
         const mk = ch.mark;
         const cuts=[1.2,5.2,6,6.45];
         (A.e.crossings ||= []).push(...cuts.map(sAt));
-        const span = (d0, d1, o0, o1) => {
+        const span = (d0, d1, o0, o1, stop=false) => {
           const f0 = W.edgeFrame(A.e, sAt(d0)), f1 = W.edgeFrame(A.e, sAt(d1));
           const P = (f, o) => [f.x + f.rx * sg * o, f.y + 0.02, f.z + f.rz * sg * o];
           const a0 = P(f0, o0), a1 = P(f0, o1), b0 = P(f1, o0), b1 = P(f1, o1);
           // ориентация вверх
           const ux = a1[0] - a0[0], uz = a1[2] - a0[2], vx = b0[0] - a0[0], vz = b0[2] - a0[2];
-          if (uz * vx - ux * vz > 0) mk.quad(a0, a1, b1, b0, RC.white); else mk.quad(a1, a0, b0, b1, RC.white);
+          const corners=uz*vx-ux*vz>0 ? [a0,a1,b1,b0] : [a1,a0,b0,b1];
+          // У стоп-линии поперечная ось направлена вдоль дороги.
+          if(stop)corners.push(corners.shift());
+          mk.quad(...corners,RC.white);
         };
         // Разбиваем полосы в местах изменения уклона, с равным отступом от краевых линий.
         const bars=Math.floor((2*A.hw-1.2+.55)/1.1);
@@ -7728,7 +7830,7 @@ const WorldGen = (() => {
           const o=start+j*1.1;
           span(joints[k-1],joints[k],o,o+.55);
         }
-        span(6,6.45,-A.hw+.6,-.25);
+        span(6,6.45,-A.hw+.6,-.25,true);
       }
     }
     // площадки
@@ -7800,12 +7902,19 @@ const WorldGen = (() => {
     for (let i = 0; i < pts.length - 1; i++) {
       const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz);
       if (l < 1e-3) continue;
-      const on = !dash || ((acc + l / 2) % (dash + gap)) < dash; acc += l;
-      if (!on) continue;
-      const nx = -dz / l * w / 2, nz = dx / l * w / 2, y0 = World.Bp(p.x, p.z) + 0.03, y1 = World.Bp(q.x, q.z) + 0.03;
-      const a0 = [p.x - nx, y0, p.z - nz], a1 = [p.x + nx, y0, p.z + nz], b0 = [q.x - nx, y1, q.z - nz], b1 = [q.x + nx, y1, q.z + nz];
-      const ux = a1[0] - a0[0], uz = a1[2] - a0[2], vx = b0[0] - a0[0], vz = b0[2] - a0[2];
-      if (uz * vx - ux * vz > 0) mk.quad(a0, a1, b1, b0, RC.white); else mk.quad(a1, a0, b0, b1, RC.white);
+      const nx = -dz / l * w / 2, nz = dx / l * w / 2;
+      const edge = (t,side) => {
+        const x=p.x+dx*t, z=p.z+dz*t;
+        return [x+side*nx,World.Bp(x,z)+.03,z+side*nz];
+      };
+      // Режем кривую точно по длине штриха, независимо от шага её разбиения.
+      const period=dash+gap;
+      for(let start=dash ? Math.floor(acc/period)*period : acc;start<acc+l;start+=period){
+        const lo=Math.max(0,(start-acc)/l),hi=dash ? Math.min(1,(start+dash-acc)/l) : 1;
+        if(hi-lo>1e-5)mk.quad(edge(lo,-1),edge(lo,1),edge(hi,1),edge(hi,-1),RC.white);
+        if(!dash)break;
+      }
+      acc+=l;
     }
   }
   function throughMarks(nd, ch) {
@@ -8761,7 +8870,7 @@ const WorldGen = (() => {
       const chosen=new Set();
       let legs=null;
       if(newTrip){
-        const j=state.job, origin=Game.originFarm(j), farm=Game.farmFor(j);
+        const j=state.job, origin=Game.pickupOrigin(j), farm=Game.farmFor(j);
         const start=CITY[j.from].depot, end=CITY[j.to];
         if(origin)legs=W.fromFarm(origin,end)?.legs;
         else if(farm)legs=W.farmRoute(start.x,start.z,farm)?.legs;
@@ -10513,6 +10622,7 @@ const WorldGen = (() => {
     await tick(0.82, 'Высаживаем леса');
     makeImpostors(renderer); G.uLod.value = Q.treeLod || 200;
     buildTrees();
+    fieldPickups();
     await tick(0.92, 'Последние штрихи');
     finalizeChunks();
   };
@@ -14926,7 +15036,10 @@ const Game = (() => {
   // В сохранении остаётся только ключ фермы. to хранит ближайший город.
   G.farmFor = j => j?.farmId ? Places.sites.find(f=>f.farmId===j.farmId) : null;
   G.originFarm = j => j?.originFarmId ? Places.sites.find(f=>f.farmId===j.originFarmId) : null;
-  G.originName = j => G.originFarm(j)?.name || CITY[j.from].name;
+  G.fieldWaypoint = id => typeof id==='string' && id.startsWith('field/') ? World.pickups.get(Number(id.slice(6))) : null;
+  G.fieldAt = fieldAt;
+  G.pickupOrigin = j => j?.fieldId ? World.pickups.get(j.fieldId) : G.originFarm(j);
+  G.originName = j => G.pickupOrigin(j)?.name || CITY[j.from].name;
   G.destName = j => G.farmFor(j)?.name || CITY[j.to].name;
   G.inFarm = (f,t) => {
     const dx=t.x-f.ox,dz=t.z-f.oz,c=Math.cos(f.ry),s=Math.sin(f.ry);
@@ -14944,14 +15057,41 @@ const Game = (() => {
       km:Math.round(km),dist:path.len,reward:Math.round(base/100)*100,
       timeMin:Math.round(km/55*60*1.55+60),created:Date.now()};
   }
+  function fieldAt(t){
+    for(const f of World.pickups.values()){
+      if(Math.hypot(f.drop.x-t.x,f.drop.z-t.z)<=9 &&
+          f.drive.rows.slice(-7).some(p=>Math.hypot(p.x-t.x,p.z-t.z)<p.w))return f;
+    }
+  }
+  G.fieldOffer = t => {
+    const f=fieldAt(t);
+    if(!f||S.job||t.trailer||t.rolled)return null;
+    const distance=c=>Math.hypot(c.depot.x-f.ox,c.depot.z-f.oz);
+    const dest=CITIES.slice().sort((a,b)=>distance(a)-distance(b)).slice(0,3)
+      .map(c=>({city:c,path:World.fromFarm(f,c)})).filter(d=>d.path)
+      .sort((a,b)=>a.path.len-b.path.len)[0];
+    if(!dest)return null;
+    const cg=CARGO[f.cargo],mass=cg.mass[0],km=dest.path.len*KM_PER_M;
+    const base=km*ECON.ratePerKm*cg.mult*levelBonus()*(1+.06*S.upgrades.marketing)+mass*ECON.massRate;
+    return {fieldId:f.osm,from:World.nearestCity(f.ox,f.oz).city.id,to:dest.city.id,cargo:f.cargo,
+      mass,km:Math.round(km),dist:dest.path.len,reward:Math.round(base/100)*100,
+      timeMin:Math.round(km/55*60*1.55+60)};
+  };
+  G.takeField = (t,id) => {
+    const j=G.fieldOffer(t);
+    if(!j||j.fieldId!==id||Math.abs(t.v)>=1.5||!G.jobFits(j,G.activeTruck()))return false;
+    return loadAtSource(t,{...j,id:uid('job'),created:Date.now()},World.pickups.get(id).pose);
+  };
   G.takeMilk = (t,id) => {
     const j=S.milkOffer, f=G.originFarm(j);
     if(!f || j.id!==id || S.job || t.trailer || t.rolled || Math.abs(t.v)>=1.5 ||
        !G.inFarm(f,t) || !G.jobFits(j,G.activeTruck()))return false;
+    return loadAtSource(t,j,{...f.drop,h:f.ry});
+  };
+  function loadAtSource(t,j,pose){
     S.milkOffer=null;
     S.waypoint=null;
-    // Ставим сцепку на свободную ось выезда, вдали от стен и тюков.
-    t.placeAt(f.drop.x,f.drop.z,f.ry);
+    t.placeAt(pose.x,pose.z,pose.h);
     S.pos={x:t.x,z:t.z,h:t.h};
     S.job={...j,stage:'pickup',accepted:S.time,expenses:0};
     emit('roadTrip');
@@ -15068,7 +15208,7 @@ const Game = (() => {
     const tr = G.activeTruck();
     const farm=G.farmFor(j), t=opts.truck;
     if(farm && (opts.dock || !t?.trailer || t.rolled || Math.abs(t.v)>=1.5 || !G.inFarm(farm,t)))return;
-    if(j.originFarmId && (!t?.trailer || t.rolled || Math.abs(t.v)>=1.5 ||
+    if((j.originFarmId || j.fieldId) && (!t?.trailer || t.rolled || Math.abs(t.v)>=1.5 ||
         !(opts.dock ? Yard.dockState(t)?.ok : World.atDepot(CITY[j.to].depot,t.x,t.z))))return;
     const dmgPen = clamp(j.damage, 0, 100) / 100 * (1 - 0.15 * S.upgrades.insurance);
     const late = S.time - j.deadline;
@@ -15338,6 +15478,8 @@ const Game = (() => {
       const hs = Yard.hitchState(truck); if (hs && hs.ok) return { kind: 'couple', label: 'Сцепить прицеп', icon: '🔗', slow };
       const ds = Yard.dockState(truck); if (ds && ds.ok) return { kind: 'dock', label: 'Сдать у рампы · +10%', icon: '🅿️', slow };
     }
+    const point=!j&&!truck.trailer&&!truck.rolled&&fieldAt(truck);
+    if(point)return {kind:'field',label:'Погрузка · '+CARGO[point.cargo].name,icon:CARGO[point.cargo].icon,slow};
     const origin=G.originFarm(S.milkOffer);
     if(!j && origin && !truck.trailer && !truck.rolled && G.inFarm(origin,truck))
       return {kind:'milk',label:'Обратный груз · '+fmtMoneyShort(S.milkOffer.reward),icon:'🥛',slow};
@@ -15779,7 +15921,7 @@ const MapView = (() => {
   const PRI = { capital: 0, big: 1, mid: 2, small: 3 };
 
   // Один набор ориентиров для карты, мини-карты и дисплея в кабине.
-  function serviceIcons(g,v,w,h,size,full=false){
+  function serviceIcons(g,v,w,h,size,full=false,hits=null){
     const visible=([x,y])=>x>=-size&&x<w+size&&y>=-size&&y<h+size;
     for(const p of World.pads){
       const fuel=p.type==='gas';
@@ -15788,6 +15930,15 @@ const MapView = (() => {
       if(visible(s))icon(g,...s,size,fuel?'#C93B34':'#E65C22',fuel?'А':'С');
     }
     if(full && v.scale<=.12)return;
+    for(const f of World.pickups.values()){
+      const p=toScreen(v,w,h,f.drop.x,f.drop.z);
+      if(!visible(p))continue;
+      icon(g,...p,size*.9,'#185541','П');
+      if(hits){
+        const [x,y]=p,r=size*.42;
+        hits.push({id:'field/'+f.osm,x,y,box:[x-r,y-r,x+r,y+r]});
+      }
+    }
     for(const r of Places.rest||[]){
       const [x,y]=toScreen(v,w,h,r.x,r.z);
       if(!visible([x,y]))continue;
@@ -15830,7 +15981,7 @@ const MapView = (() => {
     }
     drawRoute(g, v, w, h, D.route, D.t);
     const iconSize = clamp(v.scale * 34, 14, 24);
-    serviceIcons(g,v,w,h,iconSize,true);
+    serviceIcons(g,v,w,h,iconSize,true,D.cityHits);
     // подписи городов без наложений
     const boxes = [];
     const cities = CITIES.slice().sort((a, b) => PRI[a.size] - PRI[b.size]);
@@ -15909,7 +16060,7 @@ const MapView = (() => {
       if (boxes.some(b2 => box[0] < b2[2] && box[2] > b2[0] && box[1] < b2[3] && box[3] > b2[1])) continue;
       boxes.push(box); textHalo(g, t, s[0], s[1], size, '#9A5B12', 800);
     }
-    for (const n of World.nodes) if (n.kind === 'exit') { const s = toScreen(v, w, h, n.x, n.z); textHalo(g, '→ ' + n.name, s[0], s[1] - 14, 12, '#6b7280', 700); }
+    for (const n of World.nodes) if (n.kind === 'exit') { const s = toScreen(v, w, h, n.x, n.z); textHalo(g, '⛔ ' + n.name + ' · граница карты', s[0], s[1] - 14, 12, '#6b7280', 700); }
     for (const tp of D.trips || []) { const s = toScreen(v, w, h, tp.x, tp.z); g.beginPath(); g.arc(s[0], s[1], 10, 0, 7); g.fillStyle = '#13B8A6'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.fillStyle = '#fff'; g.font = '800 10px Manrope'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(tp.letter, s[0], s[1] + 0.5); }
     if (D.target) { const s = toScreen(v, w, h, D.target.x, D.target.z); pin(g, s[0], s[1], '#2B7CFF', D.targetGlyph || '★'); }
     if (D.player) { const s = toScreen(v, w, h, D.player.x, D.player.z); arrow(g, s[0], s[1], -D.player.h + (v.rot || 0), 13, '#FF6A2B'); }
@@ -16353,7 +16504,7 @@ const UI = (() => {
     box.classList.toggle('has-ad', !!(p.ad && p.slow && !p.disabled));
     box.innerHTML = p.slow || p.disabled
       ? `<div class="prompt-row"><button class="btn primary prompt-btn" data-act="interact" ${p.disabled ? 'disabled' : ''}><span class="pi">${p.icon}</span>${esc(keyHint ? p.label : p.label.replace(/ ₽$/, '\u00a0₽'))}${keyHint && !p.disabled ? '<kbd>' + esc(keyName(Main.keysOf('interact')[0])) + '</kbd>' : ''}</button>${p.ad && p.slow && !p.disabled ? adBtn(p.kind === 'fuel' ? 'Полный бак бесплатно' : 'Ремонт бесплатно', `data-act="freeService" data-v="${p.kind}"`) : ''}</div>`
-      : `<div class="prompt-slow"><span class="pi">${p.icon}</span>Остановитесь, чтобы ${p.kind === 'milk' ? 'взять обратный груз' : p.kind === 'load' ? 'подогнать прицеп' : p.kind === 'couple' ? 'сцепиться' : p.kind === 'dock' || p.kind === 'unload' ? 'сдать груз' : p.kind === 'fuel' ? 'заправиться' : p.kind === 'rest' ? 'отдохнуть' : 'начать ремонт'}</div>`;
+      : `<div class="prompt-slow"><span class="pi">${p.icon}</span>Остановитесь, чтобы ${p.kind === 'field' ? 'загрузиться' : p.kind === 'milk' ? 'взять обратный груз' : p.kind === 'load' ? 'подогнать прицеп' : p.kind === 'couple' ? 'сцепиться' : p.kind === 'dock' || p.kind === 'unload' ? 'сдать груз' : p.kind === 'fuel' ? 'заправиться' : p.kind === 'rest' ? 'отдохнуть' : 'начать ремонт'}</div>`;
   };
 
   const toastBox = () => $('#toasts');
@@ -16800,6 +16951,17 @@ const UI = (() => {
   U.selectCity = function (id) {
     selected = id; const box = $('#cityCard');
     if (!id) { box.classList.add('hidden'); return; }
+    const field=Game.fieldWaypoint(id);
+    if(field){
+      const cg=CARGO[field.cargo],pl=Main.playerPos(),path=World.farmRoute(pl.x,pl.z,field);
+      box.innerHTML=`<button class="city-dismiss" aria-label="Закрыть" data-act="cityDismiss">✕</button>
+        <div class="city-card-in"><div class="grow"><small class="muted">Сельская погрузка · ${field.drive.paved?'твёрдое покрытие':'грунтовка'}</small>
+        <h2>${field.name}</h2><p>${cg.icon} ${cg.name} · ${cg.mass[0]} т</p>
+        <p class="muted small">${S.job?'Сначала завершите текущий рейс.':'Остановитесь у щита без прицепа. Прицеп подадут бесплатно.'}</p></div>
+        <div class="col">${btn('До погрузки · '+Math.round(path.len*KM_PER_M)+' км','primary sm',`data-act="waypoint" data-v="${id}"`)}</div></div>`;
+      box.classList.remove('hidden'); box.scrollTop=0;
+      return;
+    }
     const c = CITY[id], disc = S.discovered.includes(id), pl = Main.playerPos();
     const jobs = disc ? Game.boardFor(id).length : 0;
     const r = World.route(pl.x, pl.z, c.node), km = r ? Math.round(r.len * KM_PER_M) : null;
@@ -17434,6 +17596,15 @@ const Main = (() => {
       case 'couple': { truck.v = 0; const pose = Yard.couple(); Game.loadCargo({ pose }); break; }
       case 'load': truck.v = 0; Yard.release(S.job && S.job.id); Game.loadCargo({ auto: true }); break;
       case 'dock': truck.v = 0; Game.unloadCargo({ dock: true, truck }); break;
+      case 'field': {
+        const j=Game.fieldOffer(truck);
+        if(!j)break;
+        UI.confirm('Погрузка · '+Game.originName(j),`${CARGO[j.cargo].name} · ${j.mass} т → склад · ${Game.destName(j)}<br>
+          ${j.km} км · ${fmtDuration(j.timeMin)} · <b>${fmtMoney(j.reward)}</b><br>
+          Гружёный прицеп подадут бесплатно в сторону трассы.`,
+          'Загрузить',()=>{if(Game.takeField(truck,j.fieldId))camYaw=truck.h;});
+        break;
+      }
       case 'milk': {
         const j=S.milkOffer;
         UI.confirm('Обратный рейс',`${Game.originName(j)} → склад · ${Game.destName(j)}<br>
@@ -17463,7 +17634,9 @@ const Main = (() => {
   M.tow = function (free) { towOpen = false; truck.v = 0; Game.tow(truck, free); };
   M.setWaypoint = function (id) {
     S.waypoint = id || null; routeAcc = 99;
-    if (id) UI.toast('Маршрут до г. ' + CITY[id].name + ' проложен', 'info', '🧭');
+    const field=Game.fieldWaypoint(id);
+    if(field)UI.toast('Погрузка · '+field.name,'info','🧭');
+    else if (id) UI.toast('Маршрут до г. ' + CITY[id].name + ' проложен', 'info', '🧭');
     Game.save();
   };
   M.resetGame = function () {
@@ -17488,6 +17661,8 @@ const Main = (() => {
 
   // ---------------- навигация ----------------
   function navTarget() {
+    const field=Game.fieldWaypoint(S.waypoint);
+    if(field)return {x:field.drop.x,z:field.drop.z,farm:field,waypoint:true,name:'Погрузка · '+field.name};
     if (S.waypoint && CITY[S.waypoint]) { const c = CITY[S.waypoint]; return { node: c.node, x: c.depot.zones[0].x, z: c.depot.zones[0].z, name: c.name, waypoint: true, city: c.id }; }
     const j = S.job; if (!j) return null;
     const farm=j.stage==='deliver' && Game.farmFor(j);
@@ -17498,8 +17673,8 @@ const Main = (() => {
   function updateRoute() {
     const t = navTarget();
     if (!t) { route = null; navInfo = null; return; }
-    const origin=!t.waypoint && Game.originFarm(S.job);
-    if(origin && (Game.inFarm(origin,truck) || origin.drive.rows.some(q=>Math.hypot(q.x-truck.x,q.z-truck.z)<q.w+1))){
+    const origin=!t.waypoint && Game.pickupOrigin(S.job);
+    if(origin && ((!S.job.fieldId && Game.inFarm(origin,truck)) || origin.drive.rows.some(q=>Math.hypot(q.x-truck.x,q.z-truck.z)<q.w+1))){
       route=World.fromFarm(origin,CITY[t.city]).pts;
     }
     else if(t.farm)route=World.farmRoute(truck.x,truck.z,t.farm)?.pts || [t.farm.drop];
@@ -17541,7 +17716,9 @@ const Main = (() => {
     }
     const rc = World.roadAt(truck.x, truck.z, 20), road = rc && rc.e.label ? rc.e.label : (World.inCity(truck.x, truck.z) || {}).name || '';
     // Внутри нужного склада ориентируемся по рампе и прицепу. Масштаб трассы здесь неприменим.
-    const atDepot = t.farm ? Game.inFarm(t.farm,truck) : !t.waypoint && World.atDepot(CITY[t.city].depot, truck.x, truck.z);
+    const atDepot = t.farm
+      ? (t.waypoint ? Game.fieldAt(truck)===t.farm : Game.inFarm(t.farm,truck))
+      : !t.waypoint && World.atDepot(CITY[t.city].depot, truck.x, truck.z);
     if (atDepot) { rem = 0; turn = null; }
     const eta = fmtClock(S.time + rem * KM_PER_M / 70 * 60);
     return { name: t.name, km: rem * KM_PER_M, arrow: -rel, deadline, waypoint: t.waypoint, turn, road, eta, atDepot };
@@ -17881,6 +18058,9 @@ const Main = (() => {
         else if (truck.fuel <= 0 && truck.speedKmh < 1) { towOpen = true; UI.towOffer('fuel'); }
       }
       // waypoint достигнут
+      if(Game.fieldWaypoint(S.waypoint) && Game.fieldAt(truck)===Game.fieldWaypoint(S.waypoint)){
+        UI.toast('Вы у пункта погрузки','good','📦'); M.setWaypoint(null);
+      }
       if (S.waypoint && Game.lastCity === S.waypoint && World.inCity(truck.x, truck.z)) { UI.toast('Вы прибыли в г. ' + CITY[S.waypoint].name, 'good', '📍'); S.waypoint = null; routeAcc = 99; }
       S.pos = { x: truck.x, z: truck.z, h: truck.h };
     } else if (!playing) {
