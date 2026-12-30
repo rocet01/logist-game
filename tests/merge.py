@@ -51,6 +51,7 @@ with sync_playwright() as pw:
     page.route("http://localhost/", lambda route: route.fulfill(path=html))
     page.goto("http://localhost/")
     page.wait_for_function("()=>!!window.tick", timeout=120000)
+    print(page.evaluate(Path(__file__).with_name("network.js").read_text()))
     results = page.evaluate(scenario)
     print(results)
     assert len(results) == 5
