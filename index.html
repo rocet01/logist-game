@@ -9604,7 +9604,7 @@ const WorldGen = (() => {
       const half = u < radius ? mouth : u < len ? 3.2 : 8.5;
       for (const v of [-half,0,half]) {
         const [a,b] = at(u,v), h = lerp(r.y,y+.06,Math.min(1,u/len));
-        if (World.isWater(a,b,-.4) || World.terrainH(a,b)>h-.012 || World.terrainH(a,b)<h-.78 || World.collideCircle(a,b,1)) return;
+        if (World.dirtAt(a,b,2)!==undefined || World.isWater(a,b,-.4) || World.terrainH(a,b)>h-.012 || World.terrainH(a,b)<h-.78 || World.collideCircle(a,b,1)) return;
       }
     }
     return {x,z,ox,oz,ux,uz,angle,len,radius,mouth,side,s:r.s,edge:r.e,at,y:y+.06,start:r.y,mx,mz};
@@ -9652,6 +9652,112 @@ const WorldGen = (() => {
       u=v;w=b;h=k;
     }
   }
+  // Проезды по осевым линиям OSM. Концы привязываем к кромке двух разных улиц.
+  function cityLinks(c,boxes) {
+    const links=[], candidates=[];
+    const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    function entrance(p){
+      const r=World.roadAt(p.x,p.z,22);
+      if(!r || r.d>r.e.hw+13 || r.e.ring || r.s<r.e.trimA+12 || r.s>r.e.len-r.e.trimB-12) return;
+      const e=r.e, side=Math.sign(r.side), f=World.edgeFrame(e,r.s);
+      if(!side || Math.abs(f.y-c.h)>.12 || World.roadWidth(e,r.s,side)>e.hw) return;
+      const nx=side*f.rx,nz=side*f.rz;
+      return {e,s:r.s,side,nx,nz,x:f.x+nx*e.hw,z:f.z+nz*e.hw,h:f.y};
+    }
+    const roads=CITY_SURVEY[c.id].roads;
+    const routes=roads.slice();
+    // Добавляем поворот между двумя смежными участками.
+    const joints=new Map();
+    for(const [name,line] of roads){
+      for(const end of [0,-1]){
+        const [x,z]=line.at(end), key=Math.floor(x/2)+','+Math.floor(z/2);
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+          const cell=(Math.floor(x/2)+i)+','+(Math.floor(z/2)+j);
+          for(const q of joints.get(cell)||[]){
+            if(q.line===line || Math.hypot(q.x-x,q.z-z)>1)continue;
+            const u=end?line:line.slice().reverse(),v=q.end?q.line.slice().reverse():q.line;
+            routes.push([name===q.name?name:name+' · '+q.name,u.concat(v.slice(1))]);
+          }
+        }
+        if(!joints.has(key))joints.set(key,[]);
+        joints.get(key).push({name,line,end,x,z});
+      }
+    }
+    for(const [name,line] of routes){
+      const pts=[];
+      for(let i=1;i<line.length;i++){
+        const [x,z]=line[i-1], [u,v]=line[i], n=Math.ceil(Math.hypot(u-x,v-z)/2);
+        for(let j=i===1?0:1;j<=n;j++) pts.push({x:c.x+lerp(x,u,j/n),z:c.z+lerp(z,v,j/n)});
+      }
+      let start=0;
+      for(let i=0;i<pts.length;i++){
+        const p=pts[i],r=World.roadAt(p.x,p.z,12);
+        if(i<pts.length-1 && (!r || r.d>r.e.hw+2)) continue;
+        if(i-start>=14){
+          const a=entrance(pts[start]),b=entrance(p);
+          if(a && b && a.e!==b.e && gap(a,b)>32){
+            const mid=pts.slice(start,i).filter(q=>gap(a,q)>12 && gap(b,q)>12);
+            if(mid.length) candidates.push({a,b,name,mid});
+          }
+        }
+        start=i;
+      }
+    }
+    candidates.sort((p,q)=>gap(q.a,q.b)-gap(p.a,p.b));
+    for(const {a,b,name,mid} of candidates){
+      if([a,b].some(p=>p.e.entries?.some(t=>Math.abs(t.s-p.s)<16))) continue;
+      // Не дублируем прямую дорогу петлёй вдоль того же тротуара.
+      if(a.nx*b.nx+a.nz*b.nz>.86) continue;
+      const reach=Math.min(20,gap(a,b)*.32);
+      const control=p=>new THREE.Vector3(p.x+reach*p.nx,0,p.z+reach*p.nz);
+      const curve=new THREE.CubicBezierCurve3(new THREE.Vector3(a.x,0,a.z),control(a),control(b),new THREE.Vector3(b.x,0,b.z));
+      const sample=curve.getPoints(10);
+      if(mid.some(p=>Math.min(...sample.map(q=>gap(p,q)))>12))continue;
+      const steps=Math.ceil(curve.getLength()/2), path=[];
+      for(let i=0;i<=steps;i++){
+        const {x,z}=curve.getPointAt(i/steps), d=Math.min(i,steps-i)*2;
+        path.push({x,z,h:lerp(i<steps/2?a.h:b.h,c.h+.055,smooth(0,9,d)),w:3.3+1.8*(1-smooth(0,5,d))});
+      }
+      if(path.some((p,i)=>{
+        const r=World.roadAt(p.x,p.z,17), prev=path[i-1],next=path[i+1];
+        if(prev && next && Math.hypot(prev.x+next.x-2*p.x,prev.z+next.z-2*p.z)>.55)return true;
+        if(r && r.d<r.e.hw+7 && !(r.e===a.e&&i<6 || r.e===b.e&&steps-i<6))return true;
+        return World.accessAt(p.x,p.z,8)!==undefined || World.isWater(p.x,p.z,-.6) ||
+          !rectFree(boxes,p.x,p.z,12,12,0,1) || World.collideCircle(p.x,p.z,5) ||
+          Math.abs(World.terrainH(p.x,p.z)-p.h)>.65;
+      }))continue;
+      for(const p of [a,b])dirtJunction(p.e,p.s,p.side,5.1);
+      pavedStreet(path,name,null);
+      // Тротуары подводим к существующим, у въездов оставляем раструб.
+      const sides=path.map((p,i)=>{
+        const u=path[Math.max(0,i-1)],v=path[Math.min(steps,i+1)];
+        const len=gap(u,v), nx=(u.z-v.z)/len, nz=(v.x-u.x)/len;
+        return [-1,1].map(s=>{
+          const x=p.x+s*nx*p.w,z=p.z+s*nz*p.w;
+          return {x,y:p.h,z,n:{x:nx*s,z:nz*s}};
+        });
+      });
+      for(let i=2;i<steps-1;i++){
+        for(const side of [0,1]){
+          const u=sides[i-1][side],v=sides[i][side];
+          verge(chunkAt(u.x,u.z),u,v,u.n,v.n,true,2*i-2,2*i);
+          if(side===1 && i>=8 && i<=steps-8 && (i-8)%18===0){
+            const x=v.x+v.n.x*1.5,z=v.z+v.n.z*1.5;
+            streetLight(x,v.y+CURB,z,-v.n.x,-v.n.z,chunkAt(x,z));
+          }
+        }
+      }
+      // Справа перед выездом на главную улицу — знак 2.4.
+      for(const [i,side,dir] of [[3,0,1],[steps-3,1,-1]]){
+        const v=sides[i][side], {x,z}=v.n;
+        const u=path[i+dir],p=path[i],len=gap(u,p);
+        roadSign(v.x+x*1.2,v.y+CURB,v.z+z*1.2,(u.x-p.x)/len,(u.z-p.z)/len,sign2Tex().yield);
+      }
+      links.push({name,rows:path});
+      if(links.length>=4)break;
+    }
+    c.links=links;
+  }
   function fillCity(b, c, placed, rng) {
     const y = c.h, isM = c.id === 'msk', R = isM ? MSK_R - 30 : c.R, cx = c.x, cz = c.z, big = isM || c.size === 'big';
     const boxes = [], parked = World.parked || (World.parked = []);
@@ -9659,6 +9765,7 @@ const WorldGen = (() => {
     for (const p of placed) boxes.push({ x: p.x, z: p.z, hw: p.r, hd: p.r, cs: 1, sn: 0, R: p.r * 1.42 });
     // площадки баз и АЗС вместе с корпусами за ними (склад, магазин, СТО, контейнеры)
     for (const p of World.pads) if (Math.hypot(p.x - cx, p.z - cz) < R + 120) { const ry = Math.atan2(-p.ux, -p.uz), hw = p.w / 2 + 8, hd = (p.d + 21) / 2; boxes.push({ x: p.x + p.ux * 8.5, z: p.z + p.uz * 8.5, hw, hd, cs: Math.cos(ry), sn: Math.sin(ry), R: Math.hypot(hw, hd) }); }
+    cityLinks(c,boxes);
     let shopI = Math.floor(rng() * 16);
     const style = t => t < 0.35 ? pick(['brick', 'yellow', 'pink', 'yellow', 'beige'], rng) : pick(['panel', 'white', 'panel', 'brick', 'pink', 'modern', 'beige', 'white'], rng);
     function addParking(px,pz) {

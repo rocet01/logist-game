@@ -31,5 +31,21 @@
     aligned++;
   }
   if(aligned<10 || Object.values(coverage).some(n=>!n)) throw Error('Нет объектов по карте');
-  return {buildings,aligned,coverage};
+  const links=CITIES.flatMap(c=>c.links);
+  for(const {rows,name} of links){
+    const mid=rows[rows.length>>1], goal=World.mapPoint(mid.x,mid.z);
+    if(!goal.key.startsWith('t/') || Math.hypot(goal.x-mid.x,goal.z-mid.z)>.1)
+      throw Error('Проезд вне навигации '+name);
+    for(const p of [rows[0],rows.at(-1)]){
+      const r=World.roadAt(p.x,p.z,14), route=World.pointRoute(r.x,r.z,goal);
+      if(!route || route.len>rows.length+14 || Math.abs(r.d-r.e.hw)>.25)
+        throw Error('Разрыв примыкания '+name);
+    }
+    for(const p of rows){
+      if(World.collideCircle(p.x,p.z,2.8)||World.groundAt(p.x,p.z).surf!=='road'||
+          World.isWater(p.x,p.z,-.35))throw Error('Перекрыт проезд '+name);
+    }
+  }
+  if(links.length<8) throw Error('Пропали городские проезды');
+  return {buildings,aligned,coverage,links:links.length};
 }
