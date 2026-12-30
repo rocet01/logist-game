@@ -32,7 +32,15 @@
    if(i>2 && World.unpavedHeight(q.x,q.z)===undefined)return false;
    return !prev||Math.abs(q.h-prev.h)<.18*Math.hypot(q.x-prev.x,q.z-prev.z);
  }));
- const mall=Places.villages.find(v=>v.mall).mall;
+ const sol=Places.villages.find(v=>v.mall),mall=sol.mall;
+ for(const [osm,side] of [[88123780,1],[4450630027,1],[3232203739,-1],[1814244927,-1]]){
+   const q=sol.landmarks.find(p=>p.osm===osm);
+   const base=World.edgeFrame(sol.e,q.s);
+   const lateral=(q.x-base.x)*base.rx+(q.z-base.z)*base.rz;
+   if(lateral*side<sol.e.hw+8||World.isWater(q.x,q.z,-.5)||
+      World.collideCircle(q.x,q.z,.5)?.o.tag!=='bld')throw Error('Красная улица '+osm);
+ }
+ if(Tex.signs2.y+Tex.signs2.rowH>Tex.signs2.h)throw Error('Переполнение атласа вывесок');
  const mallClear=(u,d)=>{
    const {x,z}=mall.T(u,d);
    return World.groundAt(x,z).surf==='road'&&!World.collideCircle(x,z,2)&&!World.isWater(x,z,-.5);

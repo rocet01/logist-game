@@ -4191,6 +4191,133 @@ const Places = (() => {
       ctx.dome(b,x,y+25.35,z,1.09,gold);
       Wd.addBox(x,z,8.6,8.6,q.ry,'bld');
     }
+    function solPark(b,v){
+      const ivory=col('#FFF2D8'),wall=col('#E8B86E'),slate=col('#354952'),dark=col('#48434A'),gold=col('#E4B956');
+      // Дорожки сквера на западной стороне. Координаты в той же системе, что и памятники.
+      const park=(u,d)=>P.at(v.e,v.s0+31+u*.55,-1,v.e.hw+d*.55);
+      for(const path of [
+        [[15,20],[53,18],[70,18],[75,18]], // 436383399
+        [[70,18],[72,51],[72,62]], // 436383398
+        [[41,55],[69,51],[72,51],[77,51]], // 815412543
+        [[69,51],[46,41]], // 219523974
+        [[82,50],[94,50],[98,50],[107,50]], // 697850804
+        [[98,50],[98,43],[86,43],[86,31],[92,31],[92,18]] // 220875087
+      ]){
+        for(let i=1;i<path.length;i++){
+          const a=park(...path[i-1]),p=park(...path[i]),dx=p.x-a.x,dz=p.z-a.z;
+          track(b.conc,F(a.x,a.z,Math.atan2(dx,dz)),0,-.08,Math.hypot(dx,dz)+.08,1.75,4);
+        }
+      }
+      for(const [u,d] of [[17,33],[16,60],[52,30],[59,37],[52,65],[74,35],[86,61],[104,60],[108,35]]){
+        const {x,z}=park(u,d);
+        if(!Wd.isWater(x,z,-.5))P.trees.push({x,z,kind:u%2?'birch':'oak',s:.85});
+      }
+      for(const site of v.landmarks){
+        const {x,z,ry,osm}=site,T=F(x,z,ry),y=Wd.terrainH(x,z)+.21;
+        function box(u,h,d,w,H,D,c,g=b.prop){
+          const [X,Z]=T(u,d);g.box(X,y+h,Z,w,H,D,c,ry);
+        }
+        function label(u,h,d,w,H,uv){
+          const [X,Z]=T(u,d);signBoard(b,X,y+h,Z,-Math.sin(ry),-Math.cos(ry),w,H,uv,0);
+        }
+        function bench(u,d){
+          for(const k of [-1,1])box(u+k*.83,-.1,d,.11,.64,.49,slate);
+          for(let k=0;k<3;k++)box(u,.48,d+.18*(k-1),2.3,.09,.16,col('#AC7048'));
+          box(u,.68,d+.24,2.3,.31,.08,col('#855338'));
+        }
+        const palace=osm===88123780;
+        const r=palace?11:6,depth=palace?7:4;
+        box(0,-1.1,0,2*r,1.09,2*depth,col('#9D988F'));
+        patch(b.conc,T,y,-r,-depth,r,depth,6);
+        track(b.conc,T,0,-site.offset+.5,-depth,3.2);
+        for(const k of [-1,1]){
+          const [tx,tz]=T(k*(r+1.9),depth+1.8);
+          if(!Wd.isWater(tx,tz,-.5)&&!Wd.collideCircle(tx,tz,1.5))
+            P.trees.push({x:tx,z:tz,kind:'birch',s:.91});
+          const u=k*(palace?8.8:5.65),d=-depth+.65;
+          box(u,0,d,.23,.36,.23,dark);
+          box(u,.36,d,.1,2.64,.1,slate);
+          box(u,3,d,.42,.1,.42,dark);
+          box(u,3.1,d,.32,.52,.32,ivory,b.lamp);
+          box(u,3.62,d,.48,.1,.48,slate);
+          Wd.addCircle(...T(u,d),.14,'pole');
+        }
+        if(palace){
+          // Два этажа, центральный вход и боковые выступы по контуру дворца.
+          box(0,-.38,0,18.4,1.08,11,slate);
+          box(0,.7,0,18,7.7,10.6,wall);
+          for(const h of [.71,4.27,8.12])box(0,h,0,18.52,.23,11.04,ivory);
+          for(const side of [-1,1]){
+            for(let j=-4;j<=4;j++){
+              const u=j*1.96;
+              for(const h of [1.25,4.95]){
+                if(side<0&&j===0&&h===1.25)continue;
+                box(u,h,side*5.35,1.39,2.46,.2,ivory);
+                box(u,h+.13,side*5.48,1.08,2.13,.09,slate,b.glass);
+                box(u,h+1.51,side*5.55,1.08,.085,.06,ivory);
+                box(u,h+.13,side*5.55,.065,2.13,.06,ivory);
+                box(u,h-.06,side*5.47,1.55,.13,.36,ivory);
+              }
+            }
+            box(0,1,side*5.72,1.72,2.61,.19,col('#513323'));
+            box(side*8.83,.8,-5.34,.42,7.34,.37,ivory);
+            box(side*7.5,.65,5.48,3,7.5,.8,wall);
+            for(let j=-2;j<=2;j++)for(const h of [1.25,4.95]){
+              box(side*9.03,h,j*1.94,.2,2.46,1.38,ivory);
+              box(side*9.15,h+.13,j*1.94,.085,2.12,1.08,slate,b.glass);
+            }
+          }
+          b.roof.hip(x,y+8.35,z,18.96,11.9,2.65,slate,ry);
+          for(let i=0;i<4;i++)box(0,.2*i,-6.7+i*.22,5,.2,2.8-i*.44,ivory);
+          for(const u of [-2.7,-1.15,1.15,2.7]){
+            const [X,Z]=T(u,-6.5);
+            b.prop.cyl(X,y+.76,Z,.23,.19,6.76,12,ivory);
+            for(const h of [.69,7.44])box(u,h,-6.5,.59,.28,.59,ivory);
+          }
+          box(0,7.7,-6,6.82,.72,2.6,ivory);
+          const [X,Z]=T(0,-6);
+          b.roof.gable(X,y+8.42,Z,2.9,6.96,1.47,slate,ry+Math.PI/2,ivory);
+          label(0,3.62,-5.91,4.18,.63,textSign('solPalace',320,48,'#32484D','#FFE6A7',[['ПУТЕВОЙ ДВОРЕЦ',31,24]]));
+          Wd.addBox(x,z,18.4,11.5,ry,'bld');
+          const [cx,cz]=T(0,-6.4);Wd.addBox(cx,cz,6.1,2.7,ry,'bld');
+          for(const side of [-1,1]){
+            for(let j=0;j<5;j++){
+              const [tx,tz]=T(side*5.2,-8-j*2.55);
+              P.trees.push({x:tx,z:tz,kind:'bush',s:.65});
+            }
+          }
+          continue;
+        }
+        for(const side of [-1,1]){
+          bench(side*4.3,1.8);
+          box(side*4.25,.04,-2.55,2.95,.21,.95,dark);
+          box(side*4.25,.25,-2.55,2.69,.19,.76,col('#38643B'));
+          for(let j=-3;j<=3;j++)box(side*4.25+j*.36,.43,-2.55,.21,.17,.25,col(j%2?'#C44239':'#FFEBC0'));
+        }
+        for(let i=0;i<3;i++)box(0,i*.2,0,4.5-i*.56,.2,3.4-i*.48,dark);
+        if(osm===4450630027){
+          box(0,.6,0,2.55,1.7,1.8,col('#733F39'));
+          for(const h of [.61,2.16])box(0,h,0,2.72,.15,1.94,gold);
+          b.prop.cyl(x,y+2.3,z,.88,.57,6.6,16,col('#99493E'));
+          for(const h of [2.31,8.82])b.prop.cyl(x,y+h,z,1,1,.33,16,gold);
+          b.shiny.add(new THREE.SphereGeometry(.61,12,8),mat(x,y+9.74,z),gold);
+          label(0,.92,-.94,2.38,1.02,textSign('solValor',256,112,'#553735','#FFE6A7',[['НАСЕЛЁННЫЙ ПУНКТ',20,30],['ВОИНСКОЙ ДОБЛЕСТИ',21,74]]));
+        }else{
+          const high=osm===3232203739;
+          box(0,.6,0,3.1,high?4.9:2.95,1.32,high?ivory:dark);
+          box(0,.67,-.7,2.83,2.14,.14,col('#433B37'));
+          label(0,1,-.81,2.69,1.5,textSign('sol'+osm,256,144,'#433B37','#FFE6A7',high?
+            [['ЗАЩИТНИКАМ',24,36],['СОЛНЕЧНОГОРСКА',22,75],['1941',25,114]]:
+            [['ВЕЧНАЯ СЛАВА',24,49],['ГЕРОЯМ',32,96]]));
+          if(high){
+            const star=[[0,1],[.24,.32],[.95,.31],[.38,-.12],[.59,-.81],[0,-.4],[-.59,-.81],[-.38,-.12],[-.95,.31],[-.24,.32]];
+            const point=([u,h],d)=>{const [X,Z]=T(u,d);return [X,y+4.1+h,Z];};
+            for(let i=0;i<10;i++)b.shiny.tri(point([0,0],-1),point(star[i],-.69),point(star[(i+1)%10],-.69),gold);
+          }
+        }
+        Wd.addBox(x,z,4.5,3.4,ry,'bld');
+      }
+    }
     function solMall(b,v){
       const {T,y,ry,outline}=v.mall;
       const white=col('#F2EDE0'),amber=col('#FAAC27'),coal=col('#273847'),red=col('#B84029');
@@ -4386,6 +4513,7 @@ const Places = (() => {
       for (const lot of v.lots) { if (lot.shop) shopLot(b, lot); else izbaLot(b, lot, v); }
       if(v.zavidovo)zavidovo(b,v);
       if(v.industrial){
+        solPark(b,v);
         industrialYard(b,v);
         const rows=Wd.tracks.find(t=>t.osm===28876993).rows;
         for(const p of v.streetLamps){
@@ -4412,7 +4540,7 @@ const Places = (() => {
         for(let step=0;step<=Math.ceil(v.L/2)+50 && t===null;step+=4){
           for(const offset of (step?[step,-step]:[0])){
             const at=preferred+offset;
-            if(v.mall && sg===1 && at<v.s0+34)continue;
+            if(v.mall && (sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
             if(v.cafeS && sg===-1 && at>v.westStart && at<v.cafeS+38)continue;
             if(at<e.trimA+12 || at>e.len-e.trimB-12 || !gap(sg,at,4))continue;
             const q=P.at(e,at,sg,hw+5.6);
@@ -4440,7 +4568,7 @@ const Places = (() => {
         const at = Math.abs(t-stop)<4 ? stop-4.5*sg : t;
         if (!gap(sg, at, 0.5)) continue;
         const q = P.at(e, at, sg, hw + 2.2);
-        if(v.mall && sg===1 && at<v.s0+34)continue;
+        if(v.mall && (sg===1&&at<v.s0+34||v.landmarks.some(p=>sg===p.sg&&Math.abs(at-p.s)<10)))continue;
         if(v.cafeS && sg===-1 && at>v.westStart && at<v.cafeS+38)continue;
         ctx.streetLight(q.x, q.p.y - 0.12, q.z, -q.nx, -q.nz, chunkAt(q.x, q.z));
       }
@@ -6141,6 +6269,19 @@ const WorldGen = (() => {
   }
   function buildSolnechnogorsk(v){
     planSolMall(v);
+    // Локальные метры вдоль Красной и поперёк от 56.186, 36.98032.
+    // Масштаб 0,55. Восток положительный, запад отрицательный.
+    v.landmarks=[
+      [88123780,'Путевой дворец',102.5,43.7],
+      [4450630027,'Стела воинской доблести',38,31.2],
+      [3232203739,'Защитникам Солнечногорска',91.8,-37],
+      [1814244927,'Вечная слава героям',33.7,-57.6]
+    ].map(([osm,name,u,d])=>{
+      const s=v.s0+31+u*.55,sg=Math.sign(d),offset=Math.abs(d)*.55;
+      const {x,z,ry}=Places.at(v.e,s,sg,v.e.hw+offset);
+      return {osm,name,s,sg,offset,x,z,ry};
+    });
+    v.lots=v.lots.filter(l=>!v.landmarks.some(p=>l.sg===p.sg&&Math.abs(l.s-p.s)<l.pw/2+(p.osm===88123780?14:9)));
     const e=v.e,s=v.s0-42,entry=Places.at(e,s,-1,e.hw),f=World.edgeFrame(e,s);
     const main=[
       [56.1755414,36.9966845],[56.1754723,36.9964561],[56.1754722,36.9963279],[56.1754737,36.99615],
@@ -14719,7 +14860,7 @@ const MapView = (() => {
       if (boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       boxes.push(box); textHalo(g, vl.name, s[0], s[1], size, '#5b6170', 700);
     }
-    if(v.scale>=.85) for(const site of MAP_SITES.concat(World.pads.filter(p=>p.address),Places.villages.flatMap(v=>[v.ensemble,v.mall].filter(Boolean)))){
+    if(v.scale>=.85) for(const site of MAP_SITES.concat(World.pads.filter(p=>p.address),Places.villages.flatMap(v=>[v.ensemble,v.mall,...(v.landmarks||[])].filter(Boolean)))){
       const name=site.address||site.name;
       const [x,y]=toScreen(v,w,h,site.x,site.z);
       if(x<0||y<0||x>w||y>h)continue;
