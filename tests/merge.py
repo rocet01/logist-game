@@ -52,6 +52,7 @@ with sync_playwright() as pw:
     page.goto("http://localhost/")
     page.wait_for_function("()=>!!window.tick", timeout=120000)
     print(page.evaluate(Path(__file__).with_name("network.js").read_text()))
+    print(page.evaluate(Path(__file__).with_name("exploration.js").read_text()))
     results = page.evaluate(scenario)
     print(results)
     assert len(results) == 5

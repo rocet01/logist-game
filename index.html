@@ -930,7 +930,14 @@ body.touch .toast span:last-child,body.touch .hint span:last-child {
 (()=>{"use strict";let e;var t={};let p="u">typeof window,n=!!(p&&window.AndroidBridge),o=!!(p&&window.webkit?.messageHandlers?.VKWebAppClose),r=!!(p&&window.ReactNativeWebView&&"function"==typeof window.ReactNativeWebView.postMessage),i=p&&!n&&!o,a=i&&/(^\?|&)vk_platform=mobile_web(&|$)/.test(location.search),s=i?"message":"VKWebAppEvent",d=["VKWebAppInit","VKWebAppGetCommunityAuthToken","VKWebAppAddToCommunity","VKWebAppAddToHomeScreenInfo","VKWebAppClose","VKWebAppCopyText","VKWebAppCreateHash","VKWebAppGetUserInfo","VKWebAppSetLocation","VKWebAppSendToClient","VKWebAppGetClientVersion","VKWebAppGetPhoneNumber","VKWebAppGetEmail","VKWebAppGetGroupInfo","VKWebAppGetGeodata","VKWebAppGetCommunityToken","VKWebAppGetConfig","VKWebAppGetLaunchParams","VKWebAppSetTitle","VKWebAppGetAuthToken","VKWebAppCallAPIMethod","VKWebAppJoinGroup","VKWebAppLeaveGroup","VKWebAppAllowMessagesFromGroup","VKWebAppDenyNotifications","VKWebAppAllowNotifications","VKWebAppOpenPayForm","VKWebAppOpenApp","VKWebAppShare","VKWebAppShowWallPostBox","VKWebAppScroll","VKWebAppShowOrderBox","VKWebAppShowLeaderBoardBox","VKWebAppShowInviteBox","VKWebAppShowRequestBox","VKWebAppAddToFavorites","VKWebAppShowStoryBox","VKWebAppStorageGet","VKWebAppStorageGetKeys","VKWebAppStorageSet","VKWebAppFlashGetInfo","VKWebAppSubscribeStoryApp","VKWebAppOpenWallPost","VKWebAppCheckAllowedScopes","VKWebAppCheckBannerAd","VKWebAppHideBannerAd","VKWebAppShowBannerAd","VKWebAppCheckNativeAds","VKWebAppShowNativeAds","VKWebAppRetargetingPixel","VKWebAppConversionHit","VKWebAppShowSubscriptionBox","VKWebAppCheckSurvey","VKWebAppShowSurvey","VKWebAppScrollTop","VKWebAppScrollTopStart","VKWebAppScrollTopStop","VKWebAppShowSlidesSheet","VKWebAppTranslate","VKWebAppRecommend","VKWebAppAddToProfile","VKWebAppGetFriends",...i&&!a?["VKWebAppResizeWindow","VKWebAppAddToMenu","VKWebAppShowInstallPushBox","VKWebAppShowCommunityWidgetPreviewBox","VKWebAppCallStart","VKWebAppCallJoin","VKWebAppCallGetStatus"]:["VKWebAppShowImages"]],A=p?window.AndroidBridge:void 0,b=o?window.webkit.messageHandlers:void 0,l=i?parent:void 0,u=function(t){var p;let a,u,W,V,K=[],c=Math.random().toString(36).substring(2,5);function w(e){K.push(e)}function S(e){return n?!!(A&&"function"==typeof A[e]):o?!!(b?.[e]&&"function"==typeof b[e].postMessage):!!i&&d.includes(e)}function f(){return o||n}function h(){return i&&window.parent!==window}function g(){return f()||h()}function v(e){if(o||n)return[...K].map(t=>t.call(null,e));let t=e?.data;if(!i||!t)return;if(r&&"string"==typeof t)try{t=JSON.parse(t)}catch{}let{type:p,data:s,frameId:d}=t;if(p){if("VKWebAppSettings"===p){a=d;return}[...K].map(e=>e({detail:{type:p,data:s}}))}}r&&/(android)/i.test(navigator.userAgent)?document.addEventListener(s,v):"u">typeof window&&"addEventListener"in window&&window.addEventListener(s,v);let y=(p=function(e,p){A?.[e]?A[e](JSON.stringify(p)):b?.[e]&&"function"==typeof b[e].postMessage?b[e].postMessage?.(p):r?window.ReactNativeWebView.postMessage(JSON.stringify({handler:e,params:p})):l&&"function"==typeof l.postMessage&&l.postMessage({handler:e,params:p,type:"vk-connect",webFrameId:a,connectVersion:t},"*")},u={current:0,next(){return++this.current}},W={},V={add(e,t){let p=null!=t?t:`${u.next()}_${c}`;return W[p]=e,p},resolve(e,t,p){let n=W[e];n&&(p(t)?n.resolve(t):n.reject(t),W[e]=null)}},w(e=>{if(e.detail?.data&&"object"==typeof e.detail.data&&"request_id"in e.detail.data){let{request_id:t,...p}=e.detail.data;t&&V.resolve(t,p,e=>!("error_type"in e))}}),function(e,t={}){return new Promise((n,o)=>{let r=V.add({resolve:n,reject:o},t.request_id);p(e,{...t,request_id:r})})});async function m(t){if(n||o)return S(t);if(e)return e.has(t);try{let t=await y("SetSupportedHandlers");e=new Set(t.supportedHandlers)}catch(t){e=new Set(["VKWebAppInit"])}return e.has(t)}return w(t=>{t.detail&&"SetSupportedHandlers"===t.detail.type&&(e=new Set(t.detail.data.supportedHandlers))}),{send:y,sendPromise:y,subscribe:w,unsubscribe:function(e){let t=K.indexOf(e);t>-1&&K.splice(t,1)},supports:function(e){return console.warn("bridge.supports method is deprecated. Use bridge.supportsAsync instead."),S(e)},supportsAsync:m,isWebView:f,isIframe:h,isEmbedded:g,isStandalone:function(){return!g()}}}("3.0.2");window.vkBridge=window.vkConnect=u;var W=window;for(var V in t)W[V]=t[V];t.__esModule&&Object.defineProperty(W,"__esModule",{value:!0})})();
 
 </script>
-</head>
+<style>.map-trip{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-left:auto}
+.map-trip button{border:0;border-radius:14px;padding:9px 13px;background:var(--glass);box-shadow:var(--shadow-sm);font:800 13px Manrope,sans-serif;cursor:pointer;color:#29384b}
+#roadProgress[aria-pressed=true]{background:#15624d;color:white}
+#roadProgress small{display:block;font-size:11px;font-weight:600;opacity:.9}
+#clearPin{color:#ae2e22}
+@media(max-width:950px){.map-title .legend{display:none}.map-top{gap:5px}.map-trip button{padding:7px 9px;font-size:12px}}
+@media(max-width:400px){.map-title b{font-size:11px}.map-title{padding:7px}.map-title .osm-attr{max-width:112px;display:block}.map-trip button{font-size:11px}}
+</style></head>
 <body>
 <canvas id="game"></canvas>
 
@@ -1066,6 +1073,10 @@ body.touch .toast span:last-child,body.touch .hint span:last-child {
   <canvas id="mapCanvas"></canvas>
   <div class="map-top">
     <div class="map-title"><b>Карта региона</b><span class="legend"><i class="lg-hw"></i>трассы <i class="lg-depot">С</i>склады <i class="lg-gas">А</i>АЗС <i class="lg-depot" style="background:#185541">П</i>погрузка <i class="lg-drv"></i>водители</span><small class="osm-attr">© участники OpenStreetMap · ODbL</small></div>
+    <div class="map-trip">
+      <button id="roadProgress" data-act="roadLayer" aria-pressed="true" title="Показать или скрыть пройденные дороги"></button>
+      <button class="hidden" id="clearPin" data-act="clearWaypoint">Убрать точку</button>
+    </div>
     <button id="mapClose" class="close" aria-label="Закрыть">✕</button>
   </div>
   <div class="map-zoom"><button class="round" aria-label="Приблизить" data-act="mapZoom" data-v="in">＋</button><button class="round" aria-label="Отдалить" data-act="mapZoom" data-v="out">－</button><button class="round" aria-label="Показать мой грузовик" data-act="mapMe">◎</button></div>
@@ -3251,7 +3262,202 @@ const World = (() => {
     return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t, tx, tz };
   };
 
-  // -------- маршруты (Дейкстра по графу узлов) --------
+  function routeQueue(){
+    // двоичная куча по стоимости
+    const heap = [], push = (k, d) => { heap.push([d, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    return {heap,push,pop};
+  }
+  // Отдельный граф для свободного маршрута. Точки примыкания делят
+  // полилинии только для навигатора, не меняя полосы движения и трафик.
+  const lines=new Map(), roads=new Map(), lanes=new SpatialHash(36), nearby=[];
+  let lastSample=null;
+  function addLine(key,e,lo,hi){
+    const line={key,e,lo,hi,cuts:[]};
+    lines.set(key,line);
+    return line;
+  }
+  function cut(line,s){
+    const hit=line.cuts.find(n=>Math.abs(n.s-s)<.01);
+    if(hit)return hit;
+    const n={line,s,links:[]};
+    line.cuts.push(n);
+    return n;
+  }
+  function connect(a,b,cost){
+    a.links.push({node:b,cost}); b.links.push({node:a,cost});
+  }
+  function project(line,x,z,i){
+    const e=line.e,a=e.pts[i],b=e.pts[i+1];
+    const p=segClosest(x,z,a.x,a.z,b.x,b.z);
+    const s=lerp(e.cum[i],e.cum[i+1],p.t);
+    if(s<line.lo||s>line.hi){
+      const k=clamp(s,line.lo,line.hi),q=W.pointOnEdge(e,k);
+      return {line,s:k,x:q.x,z:q.z,d:Math.hypot(q.x-x,q.z-z)};
+    }
+    return {line,s,x:p.x,z:p.z,d:p.d};
+  }
+  function nearest(x,z,skip=null,all=false){
+    let best=null;
+    const consider=p=>{if(!best||p.d<best.d)best=p};
+    const r=W.roadAt(x,z,24);
+    if(r && roads.has(r.e))consider(project(roads.get(r.e),x,z,r.i));
+    for(const {line,i} of lanes.query(x,z,15,nearby)){
+      if(line!==skip && (skip||line.connected))consider(project(line,x,z,i));
+    }
+    if(all && (!best||best.d>14)){
+      for(const line of lines.values()){
+        if(!line.connected)continue;
+        const e=line.e;
+        for(let i=0;i<e.pts.length-1;i++)consider(project(line,x,z,i));
+      }
+    }
+    return best;
+  }
+  W.initNavigation=()=>{
+    if(lines.size)return;
+    const junctions=new Map();
+    for(const e of W.edges){
+      const lo=W.nodeById[e.a].kind==='exit'?20:0;
+      const hi=e.len-(W.nodeById[e.b].kind==='exit'?20:0);
+      if(hi<=lo)continue;
+      const line=addLine('r/'+e.a+'/'+e.b,e,lo,hi);
+      roads.set(e,line);
+      for(const [id,s] of [[e.a,lo],[e.b,hi]]){
+        const n=cut(line,s);
+        if(junctions.has(id))connect(n,junctions.get(id),0);
+        else junctions.set(id,n);
+      }
+    }
+    const tracks=[];
+    for(const t of W.tracks){
+      const pts=t.rows.map(p=>({x:p.x,y:p.h,z:p.z})),cum=[0];
+      for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
+      const len=cum.at(-1),p=pts[0];
+      const line=addLine('t/'+(t.osm||'')+'/'+Math.round(p.x)+'/'+Math.round(p.z),
+        {pts,cum,len,hw:3.5,label:t.name,kind:'track'},0,len);
+      tracks.push(line);
+      cut(line,0);cut(line,len);
+      for(let i=0;i<pts.length-1;i++){
+        const a=pts[i],b=pts[i+1];
+        lanes.insert({line,i},Math.min(a.x,b.x),Math.min(a.z,b.z),Math.max(a.x,b.x),Math.max(a.z,b.z));
+      }
+    }
+    // Связываем только торцы подъездов, чтобы не создавать поворот под мостом.
+    for(const line of tracks)for(const s of [0,line.hi]){
+      const p=W.pointOnEdge(line.e,s),q=nearest(p.x,p.z,line);
+      if(q && q.d<=q.line.e.hw+2.5 && Math.abs(p.y-W.pointOnEdge(q.line.e,q.s).y)<2)
+        connect(cut(line,s),cut(q.line,q.s),q.d);
+    }
+    for(const line of lines.values()){
+      line.cuts.sort((a,b)=>a.s-b.s);
+      line.cuts.forEach((n,i,a)=>{if(i)connect(a[i-1],n,n.s-a[i-1].s)});
+    }
+    const stack=[junctions.values().next().value],seen=new Set();
+    while(stack.length){
+      const n=stack.pop();
+      if(seen.has(n))continue;
+      seen.add(n);n.line.connected=true;
+      for(const {node} of n.links)stack.push(node);
+    }
+  };
+  W.mapPoint=(x,z)=>{
+    const p=nearest(x,z,null,true);
+    return {key:p.line.key,s:p.s,x:p.x,z:p.z,tap:{x,z}};
+  };
+  W.restorePoint=p=>{
+    const line=lines.get(p?.key);
+    if(!line?.connected||!Number.isFinite(p.s))return null;
+    const s=clamp(p.s,line.lo,line.hi),{x,z}=W.pointOnEdge(line.e,s);
+    return {key:line.key,s,x,z,tap:Number.isFinite(p.tap?.x)&&Number.isFinite(p.tap?.z)?p.tap:{x,z}};
+  };
+  function along(line,from,to,pts){
+    const point=s=>{const {x,z}=W.pointOnEdge(line.e,s);pts.push({x,z})};
+    const {cum}=line.e;
+    point(from);
+    if(from<to){
+      for(const s of cum)if(s>from&&s<to)point(s);
+    }else{
+      for(let i=cum.length-1;i>=0;i--)if(cum[i]<from&&cum[i]>to)point(cum[i]);
+    }
+    point(to);
+  }
+  W.pointRoute=(x,z,goal)=>{
+    const start=nearest(x,z,null,true),end={line:lines.get(goal.key),s:goal.s};
+    if(!end.line?.connected||!start)return null;
+    const pts=[];
+    if(start.line===end.line)along(start.line,start.s,end.s,pts);
+    else{
+      const {heap,push,pop}=routeQueue(),cost=new Map(),prev=new Map();
+      for(const n of start.line.cuts){
+        const d=Math.abs(n.s-start.s);cost.set(n,d);push(n,d);
+      }
+      let best=Infinity,tail;
+      while(heap.length){
+        const [d,n]=pop();
+        if(d>=best)break;
+        if(d>cost.get(n))continue;
+        if(n.line===end.line && d+Math.abs(end.s-n.s)<best){
+          best=d+Math.abs(end.s-n.s);tail=n;
+        }
+        for(const l of n.links){
+          const nd=d+l.cost;
+          if(nd<(cost.get(l.node)??Infinity)){
+            cost.set(l.node,nd);prev.set(l.node,n);push(l.node,nd);
+          }
+        }
+      }
+      if(!tail)return null;
+      const chain=[end];
+      for(let n=tail;n;n=prev.get(n))chain.push(n);
+      chain.push(start);chain.reverse();
+      for(let i=1;i<chain.length;i++){
+        const a=chain[i-1],b=chain[i];
+        if(a.line===b.line)along(a.line,a.s,b.s,pts);
+        else {const {x,z}=W.pointOnEdge(b.line.e,b.s);pts.push({x,z})}
+      }
+    }
+    let len=0;
+    for(let i=1;i<pts.length;i++)len+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+    return {pts,len};
+  };
+
+  // В сохранении только слитые интервалы пройденного пути в метрах.
+  W.recordRoad=(state,t)=>{
+    if(!(t.dist>0)||t.rolled)return;
+    const p=nearest(t.x,t.z);
+    if(!p?.line.connected||p.d>p.line.e.hw+.6){lastSample=null;return}
+    const {line,s}=p,old=lastSample;
+    lastSample={state,line,s};
+    if(old?.state!==state||old.line!==line||Math.abs(s-old.s)>t.dist*2+2)return;
+    let lo=Math.floor(Math.min(s,old.s)),hi=Math.ceil(Math.max(s,old.s));
+    if(lo===hi)return;
+    if(lo-line.lo<line.e.hw+2)lo=line.lo;
+    if(line.hi-hi<line.e.hw+2)hi=line.hi;
+    state.explored ??= {};
+    const spans=state.explored[line.key] ??= [];
+    let i=0;
+    while(i<spans.length && spans[i][1]<lo)i++;
+    if(i<spans.length&&spans[i][0]<=lo&&spans[i][1]>=hi)return;
+    let j=i;
+    while(j<spans.length&&spans[j][0]<=hi){
+      lo=Math.min(lo,spans[j][0]);hi=Math.max(hi,spans[j][1]);j++;
+    }
+    spans.splice(i,j-i,[Math.max(line.lo,lo),Math.min(line.hi,hi)]);
+  };
+  W.roadProgress=state=>{
+    let total=0,done=0;
+    const paths=[];
+    for(const line of lines.values()){
+      if(!line.connected)continue;
+      total+=line.hi-line.lo;
+      for(const [a,b] of state.explored?.[line.key]||[]){
+        const pts=[];along(line,a,b,pts);paths.push(pts);done+=b-a;
+      }
+    }
+    return {paths,total,done};
+  };
+
   W.route = function (fromX, fromZ, targetNodeId) {
     const r = W.roadAt(fromX, fromZ, 400) || null;
     const dist = new Map(), prev = new Map(), done = new Set();
@@ -3263,9 +3469,7 @@ const World = (() => {
       let bn = null, bd = 1e9; for (const n of W.nodes) { const d = Math.hypot(n.x - fromX, n.z - fromZ); if (d < bd) { bd = d; bn = n; } }
       starts.push({ node: bn.id, cost: bd, via: null });
     }
-    // двоичная куча по стоимости
-    const heap = [], push = (k, d) => { heap.push([d, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    const {heap,push,pop}=routeQueue();
     for (const s of starts) if (!dist.has(s.node) || s.cost < dist.get(s.node)) { dist.set(s.node, s.cost); prev.set(s.node, { start: s.via }); push(s.node, s.cost); }
     while (heap.length) {
       const [cd, cur] = pop();
@@ -14845,6 +15049,7 @@ const Game = (() => {
     let st = local;
     if (cloud && cloud.save) { try { const c = typeof cloud.save === 'string' ? JSON.parse(cloud.save) : cloud.save; if (!st || (c.savedAt || 0) > (st.savedAt || 0)) st = c; } catch (e) { /* битое облако */ } }
     S = normalize(st);
+    if(S.waypoint && typeof S.waypoint==="object")S.waypoint=World.restorePoint(S.waypoint);
     G.isNew = !st || st.careerStarted === false;
     S.careerStarted = !G.isNew;
     processOffline();
@@ -15968,6 +16173,15 @@ const MapView = (() => {
     g.fillStyle = STYLE.land; g.fillRect(0, 0, w, h);
     const missing = drawTiles(g, v, w, h, D.dpr || 1);
     drawRoads(g, v, w, h, false);
+    if(D.visited?.length){
+      g.save();g.lineCap=g.lineJoin='round';g.strokeStyle='#11946c';
+      g.lineWidth=clamp(v.scale*3,3,7);g.beginPath();
+      for(const path of D.visited)path.forEach((p,i)=>{
+        const [x,y]=toScreen(v,w,h,p.x,p.z);
+        if(i)g.lineTo(x,y);else g.moveTo(x,y);
+      });
+      g.stroke();g.restore();
+    }
     if (v.scale > 0.11) {
       const seen = new Set();
       for (const e of World.edges) {
@@ -16251,7 +16465,9 @@ const UI = (() => {
     interact: () => Main.interact(),
     ctl: v => Main.control(v),
     waypoint: v => { Main.setWaypoint(v); U.closeMap(); },
-    clearWaypoint: () => { Main.setWaypoint(null); if (mapOpen) drawMap(); },
+    roadLayer: () => {showRoads=!showRoads;drawMap();},
+    goPin: () => { if(pinPreview){Main.setWaypoint(pinPreview.goal);U.closeMap();} },
+    clearWaypoint: () => { Main.setWaypoint(null); U.selectCity(null); if (mapOpen) drawMap(); },
     mapZoom: v => { if (mapCtl) { mapCtl.zoom(v === 'in' ? 1.5 : 1 / 1.5); } },
     mapMe: () => { if (mapCtl) mapCtl.centerMe(); },
     cityDismiss: () => { U.selectCity(null); drawMap(); },
@@ -16906,7 +17122,7 @@ const UI = (() => {
 
   // ---------------- полноэкранная карта ----------------
   const cityHits = [];
-  let mapView = null;
+  let mapView = null, pinPreview=null, progress=null, showRoads=true;
   U.openMap = function () {
     if (mapOpen) return;
     mapOpen = true;
@@ -16920,6 +17136,11 @@ const UI = (() => {
     else { mapView.cx = pl.x; mapView.cz = pl.z; }
     if (!mapCtl) mapCtl = makeMapController(cv);
     U.selectCity(null);
+    progress=World.roadProgress(S);
+    const pct=progress.total?100*progress.done/progress.total:0;
+    $('#roadProgress').innerHTML='Изучено '+pct.toLocaleString('ru-RU',{maximumFractionDigits:2})+
+      '%<small>'+Math.round(progress.done*KM_PER_M).toLocaleString('ru-RU')+' из '+
+      Math.round(progress.total*KM_PER_M).toLocaleString('ru-RU')+' км</small>';
     resizeMap(); drawMapNow();
   };
   U.closeMap = function () {
@@ -16944,12 +17165,28 @@ const UI = (() => {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     cityHits.length = 0;
     const D = Main.mapData(); D.selected = selected; D.dpr = dpr; D.cityHits = cityHits;
+    $('#clearPin').classList.toggle('hidden',!S.waypoint);
+    $('#roadProgress').setAttribute('aria-pressed',String(showRoads));
+    D.visited=showRoads?progress.paths:null;
+    if(pinPreview){
+      D.route=pinPreview.path.pts; D.target=pinPreview.goal; D.targetGlyph='●';
+    }
     const missing = MapView.drawBig(g, cv.clientWidth, cv.clientHeight, mapView, D);
+    const marker=pinPreview?.goal || S.waypoint;
+    if(marker?.tap){
+      const screen=p=>MapView.toScreen(mapView,cv.clientWidth,cv.clientHeight,p.x,p.z);
+      const [x,y]=screen(marker.tap),[u,v]=screen(marker);
+      if(Math.hypot(u-x,v-y)>12){
+        g.save(); g.strokeStyle='#273b53';g.lineWidth=2;g.setLineDash([4,5]);
+        g.beginPath();g.moveTo(u,v);g.lineTo(x,y);g.stroke();g.setLineDash([]);
+        g.beginPath();g.arc(x,y,5,0,2*Math.PI);g.fillStyle='#fff';g.fill();g.stroke();g.restore();
+      }
+    }
     if (missing) drawMap();
   }
   U.drawMap = drawMap;
   U.selectCity = function (id) {
-    selected = id; const box = $('#cityCard');
+    pinPreview=null; selected = id; const box = $('#cityCard');
     if (!id) { box.classList.add('hidden'); return; }
     const field=Game.fieldWaypoint(id);
     if(field){
@@ -16970,6 +17207,21 @@ const UI = (() => {
       <div class="col">${btn('Проложить маршрут', 'primary sm', `data-act="waypoint" data-v="${id}"`)}${disc && !S.garages.some(g => g.city === id) ? btn('Гараж · ' + fmtMoney(Game.garagePrice(id)), 'ghost sm', `data-act="garageBuy" data-v="${id}"`) : ''}${disc ? btn('Заказы склада', 'ghost sm', `data-act="board" data-v="${id}"`) : ''}</div></div>`;
     box.classList.remove('hidden'); box.scrollTop = 0;
   };
+  function choosePoint(tap){
+    U.selectCity(null);
+    const goal=World.mapPoint(tap.x,tap.z),pos=Main.playerPos();
+    const path=World.pointRoute(pos.x,pos.z,goal);
+    if(!path)return UI.toast('К этой дороге нет проезда','warn');
+    pinPreview={goal,path};
+    const km=(path.len*KM_PER_M).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    const note=Math.hypot(tap.x-goal.x,tap.z-goal.z)>9?'Метка перенесена на ближайшую дорогу.':'Маршрут по дорогам';
+    const box=$('#cityCard');
+    box.innerHTML=`<button class="city-dismiss" aria-label="Закрыть" data-act="cityDismiss">✕</button>
+      <div class="city-card-in"><div class="grow"><small class="muted">Моя точка</small>
+      <h2>${km} км</h2><p class="muted small">${note}${S.job?' После прибытия вернёмся к заказу.':''}</p></div>
+      ${btn('Проложить маршрут','primary sm','data-act="goPin"')}</div>`;
+    box.classList.remove('hidden');box.scrollTop=0;
+  }
   function makeMapController(cv) {
     const points = new Map();
     let tap = null, pinch = null;
@@ -17006,7 +17258,7 @@ const UI = (() => {
       cv.setPointerCapture(e.pointerId);
       points.set(e.pointerId, p);
       // После второго касания до отпускания всех пальцев выбор города запрещён.
-      tap = points.size === 1 ? p : null;
+      tap = points.size === 1 ? {...p,at:e.timeStamp} : null;
       if (points.size === 2) startPinch();
     });
     cv.addEventListener('pointermove', e => {
@@ -17036,14 +17288,16 @@ const UI = (() => {
       const p = pos(e);
       if (Math.hypot(p.x - start.x, p.y - start.y) >= 8) return;
       // Учитываем всю надпись. Скрытые при уменьшении масштаба города не перехватывают нажатие.
-      let best = null, nearest = 24;
+      let best = null, nearest = 16;
       for (const { id, box, x, y } of cityHits) {
         const dx = Math.max(box[0] - p.x, 0, p.x - box[2]);
         const dy = Math.max(box[1] - p.y, 0, p.y - box[3]);
         const distance = Math.min(Math.hypot(dx, dy) * 2, Math.hypot(x - p.x, y - p.y));
         if (distance < nearest) { nearest = distance; best = id; }
       }
-      U.selectCity(best); drawMap();
+      if(best && !e.shiftKey && e.timeStamp-start.at<500)U.selectCity(best);
+      else choosePoint(worldAt(p));
+      drawMap();
     }
     for (const type of ['pointerup','pointercancel','lostpointercapture']) cv.addEventListener(type, finish);
     window.addEventListener('blur', reset);
@@ -17160,6 +17414,7 @@ const Main = (() => {
     MapView.buildBase();
     prog(0.97, 'Загружаем карьеру…');
     await sdkP;
+    World.initNavigation();
     await Game.load();
     S = Game.get();
     WorldGen.selectBreakdowns(S,S.pos);
@@ -17633,9 +17888,11 @@ const Main = (() => {
   };
   M.tow = function (free) { towOpen = false; truck.v = 0; Game.tow(truck, free); };
   M.setWaypoint = function (id) {
-    S.waypoint = id || null; routeAcc = 99;
+    S.waypoint = id || null; routeAcc = 0;
+    updateRoute();
     const field=Game.fieldWaypoint(id);
-    if(field)UI.toast('Погрузка · '+field.name,'info','🧭');
+    if(id && typeof id==='object')UI.toast('Маршрут к точке построен','info','📍');
+    else if(field)UI.toast('Погрузка · '+field.name,'info','🧭');
     else if (id) UI.toast('Маршрут до г. ' + CITY[id].name + ' проложен', 'info', '🧭');
     Game.save();
   };
@@ -17661,6 +17918,7 @@ const Main = (() => {
 
   // ---------------- навигация ----------------
   function navTarget() {
+    if(S.waypoint && typeof S.waypoint==='object')return {...S.waypoint,point:true,waypoint:true,name:'Моя точка'};
     const field=Game.fieldWaypoint(S.waypoint);
     if(field)return {x:field.drop.x,z:field.drop.z,farm:field,waypoint:true,name:'Погрузка · '+field.name};
     if (S.waypoint && CITY[S.waypoint]) { const c = CITY[S.waypoint]; return { node: c.node, x: c.depot.zones[0].x, z: c.depot.zones[0].z, name: c.name, waypoint: true, city: c.id }; }
@@ -17674,7 +17932,8 @@ const Main = (() => {
     const t = navTarget();
     if (!t) { route = null; navInfo = null; return; }
     const origin=!t.waypoint && Game.pickupOrigin(S.job);
-    if(origin && ((!S.job.fieldId && Game.inFarm(origin,truck)) || origin.drive.rows.some(q=>Math.hypot(q.x-truck.x,q.z-truck.z)<q.w+1))){
+    if(t.point)route=World.pointRoute(truck.x,truck.z,t)?.pts;
+    else if(origin && ((!S.job.fieldId && Game.inFarm(origin,truck)) || origin.drive.rows.some(q=>Math.hypot(q.x-truck.x,q.z-truck.z)<q.w+1))){
       route=World.fromFarm(origin,CITY[t.city]).pts;
     }
     else if(t.farm)route=World.farmRoute(truck.x,truck.z,t.farm)?.pts || [t.farm.drop];
@@ -17686,7 +17945,7 @@ const Main = (() => {
       route.unshift({ x: truck.x, z: truck.z });
       route.push({ x: t.x, z: t.z });
     }
-    route.target = t;
+    if(route)route.target = t;
   }
   function computeNav() {
     const t = route && route.target; if (!t) return null;
@@ -18043,6 +18302,7 @@ const Main = (() => {
       if (wasBraking && truck.speedKmh < 3 && !inp.brake) { Sfx.play('air'); wasBraking = false; }
       if (truck.braking && truck.speedKmh > 20) wasBraking = true;
       Game.tick(dt, truck);
+      World.recordRoad(S,truck);
       // застряли: жмём газ/тормоз, а грузовик стоит
       stuckT = (inp.throttle > 0.3 || inp.brake > 0.3) && truck.speedKmh < 1.5 && !truck.rolled ? stuckT + dt : Math.max(0, stuckT - dt * 2);
       // опрокинулись: через пару секунд — кран и эвакуатор (если окно закрыли — предложим снова)
@@ -18056,6 +18316,9 @@ const Main = (() => {
         const wl = World.waterLevel(truck.x, truck.z);
         if (wl > -900 && truck.y < wl - 0.9) { towOpen = true; truck.v = 0; UI.towOffer('water'); }
         else if (truck.fuel <= 0 && truck.speedKmh < 1) { towOpen = true; UI.towOffer('fuel'); }
+      }
+      if(S.waypoint && typeof S.waypoint==='object' && Math.hypot(truck.x-S.waypoint.x,truck.z-S.waypoint.z)<10){
+        UI.toast('Вы у выбранной точки','good','📍'); M.setWaypoint(null);
       }
       // waypoint достигнут
       if(Game.fieldWaypoint(S.waypoint) && Game.fieldAt(truck)===Game.fieldWaypoint(S.waypoint)){
