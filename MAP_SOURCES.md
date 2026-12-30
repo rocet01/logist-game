@@ -30,6 +30,12 @@
 
 Контуры корпусов взяты из OSM [88123654](https://www.openstreetmap.org/way/88123654), [250285041](https://www.openstreetmap.org/way/250285041), [250285042](https://www.openstreetmap.org/way/250285042) и [1306105875](https://www.openstreetmap.org/way/1306105875). У [въезда](https://www.openstreetmap.org/way/259880619) на частные проезды [259880621](https://www.openstreetmap.org/way/259880621), [1306105876](https://www.openstreetmap.org/way/1306105876) и [1306105877](https://www.openstreetmap.org/way/1306105877) установлен игровой шлагбаум. Фасады, высота, ворота и шлагбаум условные. Остальная застройка поселения пока создаётся генератором.
 
+#### Набережная улица у ТЦ «Новая Волна»
+
+За кварталом Рабочей на западной стороне Красной начинается [Набережная](https://www.openstreetmap.org/way/53024217). В игре до [поворота на стоянку](https://www.openstreetmap.org/way/1434317034) и чуть дальше перенесены участки [156265300](https://www.openstreetmap.org/way/156265300), [928898119](https://www.openstreetmap.org/way/928898119) и [928898118](https://www.openstreetmap.org/way/928898118). [Съезд](https://www.openstreetmap.org/way/238765452) и [выезд](https://www.openstreetmap.org/way/238765451) сходятся у начала трёхполосного участка. [Проезд мимо стоянки](https://www.openstreetmap.org/way/298220024) связывает выезд с дворами у № 105.
+
+[ТЦ «Новая Волна»](https://www.openstreetmap.org/way/48306079) на Набережной, 11А и [торговый ряд](https://www.openstreetmap.org/way/48306078) на Красной, 109 привязаны к системе координат Рабочей с тем же коэффициентом 0,65. Контуры упрощены. Витраж, вывески, высота зданий, места машин и фонарей условны. Рельеф выровнен. Временное ограждение отмечает границу игровой карты на этой улице. Маршрутизация, контроль одностороннего движения и продолжение Набережной за ограждением пока отсутствуют.
+
 #### Рабочая улица и дворы Красной
 
 Начало координат квартала — перекрёсток Красной и [Рабочей](https://www.openstreetmap.org/way/53763451) (56.1892958, 36.9748064). За [продолжением улицы](https://www.openstreetmap.org/way/298219989) идут [дворы](https://www.openstreetmap.org/way/219758340), [поворот за домом № 6](https://www.openstreetmap.org/way/298220031) и [выезд на Красную](https://www.openstreetmap.org/way/219758338). [Внутренний проезд](https://www.openstreetmap.org/way/298219992) связан с ними [проездом между домами](https://www.openstreetmap.org/way/298220019). У [лестницы](https://www.openstreetmap.org/way/298220009) сквозного проезда нет.

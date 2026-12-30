@@ -44,6 +44,25 @@
        throw Error('Рабочая, проезд '+ids[j]+', точка '+i);
    });
    const [main,back,side,entry,front,cut]=roads;
+   const [avenue,exit,ramp,shops,parking]=[53024217,238765451,238765452,1434317034,298220024]
+     .map(id=>World.tracks.find(t=>t.osm===id).rows);
+   for(const rows of [avenue,exit,ramp,shops,parking]){
+     rows.forEach((q,i)=>{
+       const p=rows[i-1];
+       if(World.collideCircle(q.x,q.z,2.4)||World.groundAt(q.x,q.z).surf!=='road'||
+          World.isWater(q.x,q.z,-.4)||(p&&Math.abs(q.h-p.h)>.1*Math.hypot(p.x-q.x,p.z-q.z)))
+         throw Error('Набережная, препятствие или перепад на точке '+i+' '+q.x);
+     });
+   }
+   for(const [p,rows] of [[exit.at(-1),avenue],[ramp.at(-1),avenue],[shops[0],avenue],
+                          [parking[0],exit],[parking.at(-1),entry]]){
+     if(!rows.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.01&&Math.abs(q.h-p.h)<.08))
+       throw Error('Разрыв проезда у Набережной');
+   }
+   for(const [u,d] of [[205,39],[201,75]]){
+     const p=sol.block.at(u,d);
+     if(World.collideCircle(p.x,p.z,.5)?.o.tag!=='bld')throw Error('Торговый квартал на Набережной');
+   }
    for(const [p,rows] of [[main.at(-1),back],[back.at(-1),side],[entry.at(-1),side],
      [front[0],entry],[cut[0],side],[cut.at(-1),front]]){
      if(!rows.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.01&&Math.abs(q.h-p.h)<.08))

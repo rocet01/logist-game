@@ -3534,6 +3534,10 @@ const Places = (() => {
       }
       if (churchSide && !v.zavidovo) { const ch = at(e, mid, churchSide, hw + 38); v.church = { x: ch.x, z: ch.z, ry: ch.ry, y: ch.p.y - 0.12 }; addCircle(ch.x, ch.z, 36, ch.p.y - 0.12, 'v'); }
       for (let t = s0 - 15; t <= s0 + L + 15; t += 22) { const p = W.pointOnEdge(e, t); addCircle(p.x, p.z, hw + 56, p.y - 0.12, 'v'); }
+      if(name==='Солнечногорск'&&e.label==='М-10'){
+        const q=at(e,s0+130+230*.65,-1,hw+70*.65);
+        addCircle(q.x,q.z,56,q.p.y-.12,'v',44,.87);
+      }
       P.sites.push(v); P.villages.push(v);
       return v;
     }
@@ -4191,6 +4195,83 @@ const Places = (() => {
       ctx.dome(b,x,y+25.35,z,1.09,gold);
       Wd.addBox(x,z,8.6,8.6,q.ry,'bld');
     }
+    function naberezhnaya(b,v){
+      const {at}=v.block;
+      // Временное ограждение на границе построенного участка за поворотом к ТЦ.
+      const end=at(235.2,131.1),prev=at(233.1,119.9);
+      const angle=Math.atan2(end.x-prev.x,end.z-prev.z),edge=F(end.x,end.z,angle);
+      for(let i=-4;i<=4;i++){
+        const [x,z]=edge(i,3.6),y=Wd.terrainH(x,z)+.1;
+        b.prop.box(x,y,z,.99,.77,.54,col(i%2?'#EDEBE6':'#D44631'),angle);
+        Wd.addBox(x,z,1,.54,angle,'barrier');
+      }
+      const [sx,sz]=edge(0,3.6),floor=Wd.terrainH(sx,sz);
+      signBoard(b,sx,floor+1.45,sz,-Math.sin(angle),-Math.cos(angle),4,.8,
+        textSign('solClosed',320,64,'#FFC231','#262830',[['ПРОЕЗД ЗАКРЫТ',34,32]],'#262830'),2,floor);
+      // Карман вдоль торгового ряда, с заездом с дублёра.
+      const pad=at(195,25),parking=F(pad.x,pad.z,pad.ry);
+      track(b.conc,parking,0,-4.3,4.1,14);
+      for(const [off,type] of [[-4.5,'sedan'],[-1.5,'niva'],[4.5,'lada']]){
+        const [x,z]=parking(off,.8);
+        Wd.parked.push({x,z,h:pad.ry,y:Wd.terrainH(x,z)+.11,type});
+        Wd.addBox(x,z,1.9,4.5,pad.ry,'car');
+      }
+      const stone=col('#E0D7C3'),blue=col('#15679B'),glass=col('#315466'),trim=col('#ECF1ED');
+      // Положительная ось X фасада направлена к Москве.
+      for(const [osm,u,d,w,depth] of [[48306078,205,39,17.6,8],[48306079,201,75,8.6,23]]){
+        const {x,z,ry:heading}=at(u,d),ry=heading-.075,T=F(x,z,ry),y=Wd.terrainH(x,z);
+        const box=(a,h,c,W,H,D,color)=>{
+          const [X,Z]=T(a,c);b.prop.box(X,y+h,Z,W,H,D,color,ry);
+        };
+        const board=(a,h,c,width,title,bg,angle=0)=>{
+          const [X,Z]=T(a,c);
+          const uv=textSign('sol'+title,320,64,bg,'#FFFFFF',[[title,43,32]]);
+          signBoard(b,X,y+h,Z,-Math.sin(ry+angle),-Math.cos(ry+angle),width,width/5,uv,0);
+        };
+        Wd.addBox(x,z,w,depth,ry,'bld');
+        track(b.conc,T,0,-depth/2-2,depth/2+2,w+4);
+        const mall=osm===48306079,H=mall?8:4.8;
+        box(0,-.65,0,w,H+.65,depth,stone);
+        box(0,H,0,w+.3,.27,depth+.3,glass);
+        box(0,H+.27,1,2.8,.78,2,trim);
+        if(mall){
+          // Боковое крыло и круглый витраж на углу со стороны Красной.
+          box(7,-.45,-7.4,7.2,H+.45,8,stone);
+          box(7,H,-7.4,7.4,.27,8.2,glass);
+          const [ax,az]=T(7,-7.4);Wd.addBox(ax,az,7.2,8,ry,'bld');
+          const [cx,cz]=T(-.9,-6.2);
+          for(const [h,height,r,c] of [[-.5,9,5.15,glass],[3.6,.45,5.26,trim],[7.1,1.6,5.33,blue],[8.7,.2,5.45,trim]])
+            b.prop.cyl(cx,y+h,cz,r,r,height,24,c);
+          Wd.addCircle(cx,cz,5.2,'bld');
+          for(let j=0;j<=10;j++){
+            const a=j*Math.PI/20;
+            box(-.9-5.16*Math.sin(a),.1,-6.2-5.16*Math.cos(a),.12,7,.12,trim);
+          }
+          for(const h of [.45,4.45]){
+            box(-4.34,h,4.55,.16,2.9,13.85,glass);
+            for(let j=0;j<=7;j++)box(-4.45,h,-2.3+j*1.96,.17,2.9,.1,trim);
+          }
+          box(-4.49,3.36,4.5,.32,2.12,14,blue);
+          board(-4.7,3.4,4.5,10,'НОВАЯ ВОЛНА','#15679B',Math.PI/2);
+          box(-5.45,3.12,4.5,2.7,.23,4.8,trim);
+          box(4.5,4,-11.54,11.5,2.5,.26,blue);
+          board(4.5,4.07,-11.73,11,'НОВАЯ ВОЛНА','#15679B');
+        }else{
+          for(const [a,title,bg] of [[-4.4,'ВЫПЕЧКА','#934128'],[4.4,'АПТЕКА','#168466']]){
+            box(a,.25,-4.08,8.35,2.8,.18,glass);
+            for(let i=-2;i<=2;i++)box(a+i*1.65,.25,-4.2,.11,2.8,.12,trim);
+            box(a,2.99,-4.54,8.45,.15,1.15,trim);
+            board(a,3.22,-4.18,7.4,title,bg);
+          }
+        }
+      }
+      for(const [u,d] of [[272,13],[245,46],[242,75],[245,108],[216,88],[176,36],[265,51],[261,91],[180,99]]){
+        const {x,z,ry}=at(u,d);
+        if(Wd.collideCircle(x,z,2)||Wd.accessAt(x,z,2)!==undefined)continue;
+        if(u>=240&&u<250)ctx.streetLight(x,Wd.terrainH(x,z),z,Math.cos(ry),-Math.sin(ry),chunkAt(x,z));
+        else P.trees.push({x,z,kind:u%2?'birch':'oak',s:.92});
+      }
+    }
     function rabochaya(b,v){
       const {homes,at}=v.block;
       // Стоянка 298220040 и площадка 219758361 во дворе Красной, 105.
@@ -4574,6 +4655,7 @@ const Places = (() => {
       if(v.zavidovo)zavidovo(b,v);
       if(v.industrial){
         rabochaya(b,v);
+        naberezhnaya(b,v);
         solPark(b,v);
         industrialYard(b,v);
         const rows=Wd.tracks.find(t=>t.osm===28876993).rows;
@@ -6268,11 +6350,19 @@ const WorldGen = (() => {
         const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)];
         const dx=b.x-a.x,dz=b.z-a.z,k=q.w/Math.hypot(dx,dz);
         // На угловых стыках перекрываем торец до внешней кромки поперечной улицы.
-        const cap=q.followSlope?(i===0&&osm===219758340?-k:i===rows.length-1&&osm!==298219992?k:0):(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
+        const cap=q.followSlope?(i===0&&osm===219758340?-k:i===rows.length-1&&osm!==298219992&&osm!==298220024?k:0):(osm===585510788||osm===680561984)?(i===0?-k:i===rows.length-1?k:0):0;
         const row=[-k,k].map(t=>[q.x-dz*t+dx*cap,q.h,q.z+dx*t+dz*cap]);
         if(q.followSlope||osm===28876993||osm===259715424){
           // На поперечном уклоне поднимаем каждую кромку над рельефом.
-          const contour=(x,z)=>[x,Math.max(q.h,World.terrainH(x,z)+.11),z];
+          const contour=(x,z)=>{
+            // У косых съездов срезаем выступ полотна по кромке М-10.
+            if(q.rim){
+              const {nx,nz,dist}=q.rim;
+              const over=Math.min(0,dist+(x-q.x)*nx+(z-q.z)*nz);
+              x-=over*nx;z-=over*nz;
+            }
+            return [x,Math.max(q.h,World.terrainH(x,z)+.11),z];
+          };
           const band=[-k,-k/2,0,k/2,k].map(t=>contour(q.x-dz*t+dx*cap,q.z+dx*t+dz*cap));
           q.contour=true;
           if(osm===28876993)q.edges=[band[0],band[4]];
@@ -6337,7 +6427,7 @@ const WorldGen = (() => {
       return {x:a.x,z:a.z,ry:a.ry,h:a.p.y};
     };
     v.lots=v.lots.filter(l=>l.sg>0||l.s<v.s0+105);
-    v.westEntries=[s,s+157.2*scale];
+    v.westEntries=[0,157.2,207.2,237.7,260].map(u=>s+u*scale);
     const road=(osm,name,points,width,layer)=>{
       const rows=[];
       for(let i=1;i<points.length;i++){
@@ -6345,11 +6435,28 @@ const WorldGen = (() => {
         for(let j=i===1?0:1;j<=steps;j++){
           const depth=lerp(d,D,j/steps),q=at(lerp(u,U,j/steps),depth);
           const h=lerp(q.h,World.terrainH(q.x,q.z)+.11+layer*.02,smooth(0,13,depth));
-          rows.push({x:q.x,z:q.z,h,w:width+2.4*(1-smooth(0,12,depth)),followSlope:true});
+          const row={x:q.x,z:q.z,h,w:width+2.4*(1-smooth(0,12,depth)),followSlope:true};
+          if(depth<9)row.rim={nx:Math.sin(q.ry),nz:Math.cos(q.ry),dist:depth*scale};
+          rows.push(row);
         }
       }
-      if(points[0][1]===0)dirtJunction(e,s+points[0][0]*scale,-1,width+2.4);
+      if(points[0][1]===0&&osm!==298220024)dirtJunction(e,s+points[0][0]*scale,-1,width+2.4);
       pavedStreet(rows,name,osm);
+      if(osm===53024217){
+        // После слияния одна полоса от Красной, две к перекрёстку.
+        for(let i=1;i<rows.length;i++){
+          const a=rows[i-1],b=rows[i],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+          if(i<20||i>rows.length-4)continue;
+          const point=(q,t)=>{
+            const x=q.x-dz*t/len,z=q.z+dx*t/len;
+            return [x,Math.max(q.h,World.terrainH(x,z)+.11)+.035,z];
+          };
+          for(const t of [1.65,-1.65]){
+            if(t<0&&i%5>=2)continue;
+            surfaceQuad(chunkAt(a.x,a.z).mark,point(a,t-.07),point(a,t+.07),point(b,t+.07),point(b,t-.07),RC.white,1);
+          }
+        }
+      }
     };
     // Рабочая (53763451, 298219989), затем дворовые проезды.
     road(53763451,'Рабочая улица',[[0,0],[-.9,33.6],[-1.6,58],[-2.8,102.9],[-3.8,136.7]],4.65,0);
@@ -6358,6 +6465,13 @@ const WorldGen = (() => {
     road(219758338,'Въезд с Красной',[[157.2,0],[162.3,34.5],[165.8,52.6],[167.7,64]],3.1,0);
     road(298219992,'Проезд у Красной, 103 и 105',[[162.3,34.5],[92.6,32.6],[91.5,31.8],[88.8,28.5],[87.7,27.7],[85.7,27.7],[34.7,24.1],[21.9,24],[19.1,24.7],[17.7,26.2],[17.1,28.6],[15.1,58.3]],2.75,1);
     road(298220019,'Между домами',[[95,60],[84.3,59],[85.7,27.7]],2.55,3);
+    // Набережная, 46К-0011. Съезды сходятся у начала трёхполосного участка.
+    const fork=[231.8,34.9],gate=[230.8,104.8];
+    road(53024217,'Набережная улица',[[237.7,0],[237,6],fork,[230.8,41.9],[230.2,48.9],[228.9,62.6],[228.5,73.5],[228.3,78.7],[229,87.4],[229.4,94.5],[230.3,101.3],gate,[231.9,113.8],[233.1,119.9],[235.2,131.1]],4.95,1);
+    road(238765451,'Выезд на Красную',[[207.2,0],[217.4,6.7],[221.2,9.7],[223.5,12.2],[225.6,15],[226.9,17.6],fork],2.6,0);
+    road(238765452,'Съезд на Набережную',[[260,0],[255.4,4.2],[250.9,7.1],[247.5,10.1],[244.2,13.6],[241.4,17.6],[239,21.5],[236.1,27.1],fork],2.6,2);
+    road(1434317034,'Подъезд к ТЦ «Новая Волна»',[gate,[224.1,105.2],[199.2,106.9]],3,2);
+    road(298220024,'Стоянка у Красной, 109',[[207.2,0],[206.3,17.7],[183.2,18.2],[157.2,0]],2.6,2);
     v.block={at,homes:[
       [88123715,'91/1',-50,57,19.2,12.8,14,'brick',-.75],
       [298219983,'103',52,45,22.4,9.6,9,'brick',.05],
