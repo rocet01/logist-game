@@ -83,6 +83,7 @@ def extract(c, R):
     y0 = (1 - math.asinh(math.tan(math.radians(c["lat"]))) / math.pi) / 2 * 16384
     m = 40075016.68 * math.cos(math.radians(c["lat"])) / 16384
     scale = min(12, 2090 / R)
+    stops = {}
     shops = {}
     footprints = {}
     houses = {}
@@ -100,6 +101,10 @@ def extract(c, R):
             p = f["properties"]
             kind = p.get("subclass")
             name = p.get("name:ru") or p.get("name")
+            if kind == "bus_stop" and name and f["geometry"]["type"] == "Point":
+                x, z = xy(f["geometry"]["coordinates"])
+                if math.hypot(x, z) < R:
+                    stops[f["id"]] = [round(x, 1), round(z, 1), name, f["id"]]
             if kind not in (
                 "supermarket",
                 "convenience",
@@ -218,6 +223,7 @@ def extract(c, R):
         houses=[v for _, v in sorted(houses.values(), reverse=True)],
         roads=result,
         stores=stores,
+        stops=list(stops.values()),
     )
 
 
@@ -263,6 +269,7 @@ def select(data, R):
         roads=data["roads"],
         houses=houses,
         cottages=cottages,
+        stops=data["stops"],
         stores=stores,
     )
 

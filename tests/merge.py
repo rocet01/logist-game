@@ -106,4 +106,5 @@ with sync_playwright() as pw:
     assert district["directions"] == 2 and 3 < district["closest"] < 12, district
     print(page.evaluate(Path(__file__).with_name("farm_jobs.js").read_text()))
     print(page.evaluate(Path(__file__).with_name("field_jobs.js").read_text()))
+    print(page.evaluate(Path(__file__).with_name("bus_stops.js").read_text()))
     browser.close()

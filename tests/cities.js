@@ -74,5 +74,28 @@
     }
   }
   if(!shops || !walks || !cottages || Tex.signs2.overflow)throw Error('Ошибка застройки');
-  return {buildings,aligned,coverage,links:links.length,shops,walks,cottages,gates};
+  let stops=0, trees=0;
+  for(const c of CITIES){
+    for(const {x,z,e,s,side,id,name} of c.stops){
+      const src=CITY_SURVEY[c.id].stops.find(q=>q[3]===id && q[2]===name);
+      const f=World.edgeFrame(e,s);
+      if(!src || Math.hypot(x-c.x-src[0],z-c.z-src[1])>16 ||
+         ((c.x+src[0]-f.x)*f.rx+(c.z+src[1]-f.z)*f.rz)*side<0)
+        throw Error('Смещена остановка '+name);
+      if(e.entries?.some(p=>Math.abs(p.s-s)<16+p.mouth) || s<e.trimA+16 || s>e.len-e.trimB-16)
+        throw Error('Остановка у выезда '+name);
+      for(let u=-4;u<=4;u++){
+        const a=World.edgeFrame(e,s+u), d=side*(e.hw+1);
+        if(World.collideCircle(a.x+a.rx*d,a.z+a.rz*d,.44))throw Error('Закрыт тротуар '+name);
+      }
+      stops++;
+    }
+    for(const {x,z} of c.streetTrees){
+      if(World.accessAt(x,z,2)!==undefined || c.stops.some(q=>Math.hypot(q.x-x,q.z-z)<11))
+        throw Error('Дерево на выезде или у павильона '+c.name);
+      trees++;
+    }
+  }
+  if(!stops||!trees)throw Error('Пропали остановки или деревья');
+  return {stops,trees,buildings,aligned,coverage,links:links.length,shops,walks,cottages,gates};
 }
