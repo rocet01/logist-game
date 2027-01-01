@@ -47,5 +47,32 @@
     }
   }
   if(links.length<8) throw Error('Пропали городские проезды');
-  return {buildings,aligned,coverage,links:links.length};
+  let shops=0,walks=0,cottages=0,gates=0;
+  for(const c of CITIES){
+    const data=CITY_SURVEY[c.id];
+    for(const {x,z,store,walk} of [...c.mapped,...c.cottages]){
+      if(store){
+        if(!walk || !data.stores.some(([dx,dz,type,name,id])=>id===store.id &&
+          type===store.kind && name===store.name && Math.hypot(x-c.x-dx,z-c.z-dz)<.01))
+          throw Error('Неверная привязка вывески '+c.name);
+        shops++;
+      }
+      if(!walk)continue;
+      const end=walk.at(-1), r=World.roadAt(end.x,end.z,20);
+      if(!r || Math.abs(r.d-r.e.hw-World.WALK)>.35)throw Error('Обрыв дорожки '+c.name);
+      for(const p of walk){
+        if(World.accessAt(p.x,p.z,.4)!==undefined || World.collideCircle(p.x,p.z,.48) || World.isWater(p.x,p.z))
+          throw Error('Перекрыт вход '+c.name+' '+p.x+' '+p.z);
+      }
+      walks++;
+    }
+    for(const p of c.cottages){
+      if(!data.cottages.some(([x,z,ry,,id])=>id===p.id && ry===p.ry &&
+         Math.hypot(p.x-c.x-x,p.z-c.z-z)<.01)) throw Error('Смещён дом '+c.name);
+      if(p.walk)gates++;
+      cottages++;
+    }
+  }
+  if(!shops || !walks || !cottages || Tex.signs2.overflow)throw Error('Ошибка застройки');
+  return {buildings,aligned,coverage,links:links.length,shops,walks,cottages,gates};
 }

@@ -83,6 +83,8 @@ def extract(c, R):
     y0 = (1 - math.asinh(math.tan(math.radians(c["lat"]))) / math.pi) / 2 * 16384
     m = 40075016.68 * math.cos(math.radians(c["lat"])) / 16384
     scale = min(12, 2090 / R)
+    shops = {}
+    footprints = {}
     houses = {}
     roads = defaultdict(list)
     for t in tiles(c):
@@ -93,6 +95,29 @@ def extract(c, R):
                 (t.x + q[0] / 4096 - x0) * m / scale,
                 (t.y + q[1] / 4096 - y0) * m / scale,
             )
+
+        for f in data.get("poi", {}).get("features", []):
+            p = f["properties"]
+            kind = p.get("subclass")
+            name = p.get("name:ru") or p.get("name")
+            if kind not in (
+                "supermarket",
+                "convenience",
+                "bakery",
+                "pharmacy",
+                "mall",
+                "cafe",
+                "books",
+                "florist",
+                "butcher",
+                "bank",
+                "optician",
+            ):
+                continue
+            if not name or f["geometry"]["type"] != "Point":
+                continue
+            x, z = xy(f["geometry"]["coordinates"])
+            shops[round(x, 2), round(z, 2)] = [kind, name, f["id"]]
 
         for f in data.get("building", {}).get("features", []):
             g = f["geometry"]
@@ -111,13 +136,13 @@ def extract(c, R):
                     continue
                 a = Polygon(list(map(xy, ring)))
                 if (
-                    a.area * scale**2 < 320
+                    a.area * scale**2 < 125
                     or a.is_empty
                     or a.centroid.distance(origin) > R - 9
                 ):
                     continue
                 box = a.minimum_rotated_rectangle
-                if box.area < 1 or a.area < box.area * 0.55:
+                if box.area < 0.75 or a.area < box.area * 0.55:
                     continue
                 x, z = box.centroid.coords[0]
                 pts = list(box.exterior.coords)
@@ -131,6 +156,7 @@ def extract(c, R):
                 if w > 170 or d > 75:
                     continue
                 h = p.get("render_height", 0) or 0
+                footprints[round(x, 1), round(z, 1)] = a
                 houses[round(x, 1), round(z, 1)] = (
                     min(2400, a.area * scale**2) * min(20, h + 4),
                     [
@@ -141,6 +167,7 @@ def extract(c, R):
                         round(ang, 3),
                         round(h),
                         f["id"],
+                        round(a.area * scale**2),
                     ],
                 )
         for f in data.get("transportation_name", {}).get("features", []):
@@ -163,6 +190,14 @@ def extract(c, R):
                 roads[p["name"]].append(
                     LineString([tuple(round(v, 1) for v in xy(q)) for q in line])
                 )
+    from shapely.strtree import STRtree
+
+    keys = list(footprints)
+    tree = STRtree(list(footprints.values()))
+    stores = {}
+    for (x, z), shop in shops.items():
+        for i in tree.query(Point(x, z), predicate="covered_by"):
+            stores.setdefault(keys[i], shop)
     result = []
     for name, parts in roads.items():
         g = unary_union(parts).intersection(origin.buffer(R))
@@ -182,6 +217,7 @@ def extract(c, R):
         scale=round(scale, 3),
         houses=[v for _, v in sorted(houses.values(), reverse=True)],
         roads=result,
+        stores=stores,
     )
 
 
@@ -206,13 +242,29 @@ def select(data, R):
     # Retain alternatives for sites blocked by landmarks or game infrastructure.
     counts = defaultdict(int)
     houses = []
-    for x, z, w, d, ry, h, fid in data["houses"]:
+    cottages = []
+    small_counts = defaultdict(int)
+    for x, z, w, d, ry, h, fid, area in data["houses"]:
         cell = (int((x + R) // 25), int((z + R) // 25))
-        if counts[cell] >= 4 or w < 20 or d < 8 or h < 4:
+        if R < 200 and 10 <= w <= 25 and d >= 7 and 3 <= h <= 8 and area < 320:
+            if small_counts[cell] < 2 and (x, z) not in data["stores"]:
+                cottages.append([x, z, ry, h, fid])
+                small_counts[cell] += 1
+        if area < 320 or counts[cell] >= 4 or w < 20 or d < 8 or h < 4:
             continue
         counts[cell] += 1
         houses.append([x, z, w, d, ry, h, fid])
-    return dict(scale=data["scale"], bearing=th, roads=data["roads"], houses=houses)
+    stores = [
+        [x, z, *data["stores"][x, z]] for x, z, *_ in houses if (x, z) in data["stores"]
+    ]
+    return dict(
+        scale=data["scale"],
+        bearing=th,
+        roads=data["roads"],
+        houses=houses,
+        cottages=cottages,
+        stores=stores,
+    )
 
 
 origin = Point(0, 0)
