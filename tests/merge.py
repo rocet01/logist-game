@@ -51,6 +51,7 @@ with sync_playwright() as pw:
     page.route("http://localhost/", lambda route: route.fulfill(path=html))
     page.goto("http://localhost/")
     page.wait_for_function("()=>!!window.tick", timeout=120000)
+    print(page.evaluate(Path(__file__).with_name("signs.js").read_text()))
     print(page.evaluate(Path(__file__).with_name("network.js").read_text()))
     print(page.evaluate(Path(__file__).with_name("cities.js").read_text()))
     print(page.evaluate(Path(__file__).with_name("exploration.js").read_text()))

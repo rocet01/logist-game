@@ -25,6 +25,12 @@ with sync_playwright() as pw:
       const shadow=light.shadow, update=shadow.updateMatrices.bind(shadow);
       let count=0;
       shadow.updateMatrices=(...args)=>{count++;return update(...args)};
+      Weather.set(.85);
+      for(const minute of [328,720,1210,1380]){
+        S.time=minute;
+        Main.frameManual(.033);
+        if(!(Post.expo>=.62 && Post.expo<=2.55))throw Error('Exposure '+minute);
+      }
       const out=[];
       for(const n of [2,3,4,4,4,3,2]){
         S.time=1380;

@@ -1,4 +1,12 @@
 () => {
+  const v=CITY.vld;
+  if(World.cityMask(v.x,v.z)<.9 || World.cityMask(v.x+95,v.z+73)>.1 ||
+     World.cityMask(v.x+125,v.z-100)<.8)throw Error('Граница Владимира');
+  if(World.riverNear(v.x,v.z,150).d<65)throw Error('Клязьма в центре Владимира');
+  for(const r of World.riverLines)for(const p of r.pts){
+    if(Math.abs(p.x-v.x)<285 && Math.abs(p.z-v.z)<220 && World.terrainH(p.x,p.z)>=p.y)
+      throw Error('Перекрыто русло '+p.x+' '+p.z);
+  }
   let buildings=0, aligned=0;
   const coverage={};
   for(const c of CITIES){

@@ -60,5 +60,15 @@
   check(Game.interaction(t)?.kind==='unload','warehouse');
   Game.unloadCargo({truck:t});
   check(S.stats.deliveries===before+2 && !S.milkOffer && !S.job && S.lastResult.pay===Math.round(offer.reward*1.1),'return payment');
-  return {farms:offered.size,km:job.km,pay,milk:S.lastResult.pay};
+  const milk=S.lastResult.pay;
+  for(const farm of farms){
+    t.placeAt(farm.drop.x,farm.drop.z,farm.ry);t.v=0;
+    check(farm.guide && Game.interaction(t)?.kind==="milk" && Game.milkAt(t).originFarmId===farm.farmId,"pickup "+farm.name);
+  }
+  const local=Game.milkAt(t);
+  check(Game.takeMilk(t,local.id) && t.trailer,"direct loading");
+  const dest=CITY[local.to].depot.zones[0];
+  t.placeAt(dest.x,dest.z,0);Game.unloadCargo({truck:t});
+  check(!S.job && S.stats.deliveries===before+3,"direct delivery");
+  return {farms:offered.size,km:job.km,pay,milk};
 }
